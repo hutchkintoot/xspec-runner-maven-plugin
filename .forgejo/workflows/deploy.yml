@@ -32,5 +32,6 @@ jobs:
       - name: Build, test and deploy
         run: ./mvnw -B deploy
         env:
-          MAVEN_DEPLOY_USER: ${{ secrets.MAVEN_DEPLOY_USER }}
+          # A repo variable, not a secret, so the log does not mask the user name.
+          MAVEN_DEPLOY_USER: ${{ vars.MAVEN_DEPLOY_USER }}
           MAVEN_DEPLOY_TOKEN: ${{ secrets.MAVEN_DEPLOY_TOKEN }}
