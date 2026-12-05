@@ -182,7 +182,19 @@ public class XSpecTestMojo extends AbstractMojo {
         double wallSeconds = (System.nanoTime() - start) / 1e9;
 
         CoberturaWriter.Summary coverageSummary = coverage ? writeCoverage(env, results) : null;
-        summarise(results, coverageSummary, wallSeconds);
+        Path index = htmlReports ? writeIndex(results, coverageSummary, wallSeconds) : null;
+        summarise(results, coverageSummary, wallSeconds, index);
+    }
+
+    /** Writes {@code html/index.html}; a failure here is logged and does not change the build result. */
+    private Path writeIndex(List<TestResult> results, CoberturaWriter.Summary coverageSummary, double wallSeconds) {
+        try {
+            return HtmlIndexWriter.write(reportsDirectory.toPath().toAbsolutePath().normalize().resolve("html"),
+                    results, coverageSummary, wallSeconds);
+        } catch (IOException e) {
+            getLog().warn("Cannot write the HTML index: " + e.getMessage());
+            return null;
+        }
     }
 
     private XSpecDistribution unpackXSpec(Path home) throws MojoExecutionException {
@@ -358,8 +370,8 @@ public class XSpecTestMojo extends AbstractMojo {
         };
     }
 
-    private void summarise(List<TestResult> results, CoberturaWriter.Summary coverageSummary, double wallSeconds)
-            throws MojoFailureException {
+    private void summarise(List<TestResult> results, CoberturaWriter.Summary coverageSummary, double wallSeconds,
+            Path index) throws MojoFailureException {
         int tests = 0;
         int failures = 0;
         int errors = 0;
@@ -401,10 +413,14 @@ public class XSpecTestMojo extends AbstractMojo {
                     coverageSummary.lineRate() * 100, coverageSummary.linesCovered(), coverageSummary.linesValid()));
         }
         getLog().info("JUnit reports: " + reportsDirectory.toPath().resolve("junit"));
+        if (index != null) {
+            getLog().info("HTML report: " + index);
+        }
         getLog().info("");
 
         if (!bad.isEmpty()) {
-            String msg = "There are XSpec test failures. See the reports in " + reportsDirectory.toPath().resolve("junit");
+            String msg = "There are XSpec test failures. See the reports in "
+                    + (index != null ? index : reportsDirectory.toPath().resolve("junit"));
             if (testFailureIgnore) {
                 getLog().error(msg);
             } else {

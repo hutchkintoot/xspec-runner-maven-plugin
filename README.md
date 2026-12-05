@@ -58,6 +58,7 @@ Everything goes under `target/xspec-reports/` (`reportsDirectory`):
 | Path | Content |
 |---|---|
 | `junit/TEST-<id>.xml` | JUnit XML for each XSpec file |
+| `html/index.html` | Overview of the run: one row per XSpec file with its status, counts and time, linking to its HTML report and HTML coverage report (`htmlReports`) |
 | `html/<path>/<name>.html` | XSpec's HTML report (`htmlReports`) |
 | `html/<path>/<name>-coverage.html` | XSpec's HTML coverage report (`coverage` and `htmlReports`) |
 | `coverage/cobertura.xml` | Cobertura line coverage for all files (`coverage`) |

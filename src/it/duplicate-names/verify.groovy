@@ -16,4 +16,6 @@ assert new File(basedir, 'target/xspec/work/a/format/format-compiled.xsl').isFil
 assert new File(basedir, 'target/xspec/work/b/format/format-compiled.xsl').isFile()
 assert new File(basedir, 'target/xspec-reports/html/a/format.html').isFile()
 assert new File(basedir, 'target/xspec-reports/html/b/format.html').isFile()
+def index = new File(basedir, 'target/xspec-reports/html/index.html').text
+assert index.contains('href="a/format.html"') && index.contains('href="b/format.html"')
 return true

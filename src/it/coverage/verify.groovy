@@ -25,4 +25,6 @@ assert cov.sources.source.text() == basedir.canonicalPath.replace('\\', '/')
 assert new File(basedir, 'target/xspec-reports/html/main-coverage.html').isFile()
 def log = new File(basedir, 'build.log').text
 assert log.contains('Line coverage: ')
+def index = new File(basedir, 'target/xspec-reports/html/index.html').text
+assert index.contains('href="main-coverage.html"') && index.contains('Line coverage')
 return true
