@@ -24,13 +24,14 @@ public final class HtmlIndexWriter {
 
     /**
      * @param htmlDir     the {@code html/} folder holding the per-file reports; the index is written there
+     * @param projectDir  the project folder: paths below it in error messages are shown relative to it
      * @param results     one result per XSpec file, in the order to list them
      * @param coverage    line coverage totals, or {@code null} when coverage is off
      * @param wallSeconds wall-clock time of the whole run
      * @return the written file
      */
-    public static Path write(Path htmlDir, List<TestResult> results, CoberturaWriter.Summary coverage,
-            double wallSeconds) throws IOException {
+    public static Path write(Path htmlDir, Path projectDir, List<TestResult> results,
+            CoberturaWriter.Summary coverage, double wallSeconds) throws IOException {
         int tests = 0;
         int failures = 0;
         int errors = 0;
@@ -70,8 +71,9 @@ public final class HtmlIndexWriter {
         }
         h.append("</dl>\n");
 
-        h.append("<table>\n<thead><tr><th>Status</th><th class=\"file\">XSpec file</th><th>Tests</th>")
-                .append("<th>Passed</th><th>Failed</th><th>Errors</th><th>Pending</th><th>Time (s)</th>");
+        h.append("<table>\n<thead><tr><th>Status</th><th class=\"file\">XSpec file</th><th class=\"num\">Tests</th>")
+                .append("<th class=\"num\">Passed</th><th class=\"num\">Failed</th><th class=\"num\">Errors</th>")
+                .append("<th class=\"num\">Pending</th><th class=\"num\">Time (s)</th>");
         if (anyCoverage) {
             h.append("<th>Coverage</th>");
         }
@@ -89,12 +91,13 @@ public final class HtmlIndexWriter {
             }
             String note = r.error() != null ? r.error() : r.unsupported();
             if (note != null && !note.isBlank()) {
-                String first = firstLine(note.strip());
-                if (first.length() == note.strip().length()) {
+                note = relativizePaths(note, projectDir).strip();
+                String first = firstLine(note);
+                if (first.length() == note.length()) {
                     h.append("<div class=\"note\">").append(escape(first)).append("</div>");
                 } else {
                     h.append("<details class=\"note\"><summary>").append(escape(first)).append("</summary><pre>")
-                            .append(escape(note.strip())).append("</pre></details>");
+                            .append(escape(note)).append("</pre></details>");
                 }
             }
             h.append("</td>");
@@ -188,6 +191,23 @@ public final class HtmlIndexWriter {
         h.append("<td class=\"num\">").append(n).append("</td>");
     }
 
+    /**
+     * Shortens paths below the project folder, written as {@code file:} URIs (Saxon writes {@code file:/…},
+     * Java {@code file:///…}) or as plain paths, to paths relative to it.
+     */
+    static String relativizePaths(String text, Path projectDir) {
+        if (projectDir == null) {
+            return text;
+        }
+        Path dir = projectDir.toAbsolutePath().normalize();
+        String uri = dir.toUri().toString(); // file:///home/me/project/
+        if (!uri.endsWith("/")) {
+            uri += "/";
+        }
+        String plain = dir.toString().replace(dir.getFileSystem().getSeparator(), "/") + "/";
+        return text.replace(uri, "").replace(uri.replaceFirst("^file:///", "file:/"), "").replace(plain, "");
+    }
+
     private static String firstLine(String s) {
         int nl = s.indexOf('\n');
         return nl < 0 ? s : s.substring(0, nl);
@@ -220,8 +240,11 @@ public final class HtmlIndexWriter {
             .totals dd { margin: 0; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
             table { border-collapse: collapse; width: 100%; }
             th, td { padding: .4rem .6rem; border-bottom: 1px solid #ddd; text-align: left; vertical-align: top; }
-            th { background: #f5f5f5; font-weight: 600; }
-            .num { text-align: right; font-variant-numeric: tabular-nums; }
+            th { background: #f5f5f5; font-weight: 600; white-space: nowrap; }
+            th.file, td.file { width: 100%; }
+            th.num { text-align: right; }
+            .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+            td.file a, .note { overflow-wrap: anywhere; }
             .status { font-weight: 600; white-space: nowrap; }
             tr.passed .status { color: #1e6b34; }
             tr.failed .status, tr.error .status { color: #a1231b; }

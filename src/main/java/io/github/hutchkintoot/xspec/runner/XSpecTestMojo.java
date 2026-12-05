@@ -190,7 +190,7 @@ public class XSpecTestMojo extends AbstractMojo {
     private Path writeIndex(List<TestResult> results, CoberturaWriter.Summary coverageSummary, double wallSeconds) {
         try {
             return HtmlIndexWriter.write(reportsDirectory.toPath().toAbsolutePath().normalize().resolve("html"),
-                    results, coverageSummary, wallSeconds);
+                    project.getBasedir().toPath(), results, coverageSummary, wallSeconds);
         } catch (IOException e) {
             getLog().warn("Cannot write the HTML index: " + e.getMessage());
             return null;

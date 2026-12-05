@@ -41,7 +41,7 @@ class HtmlIndexWriterTest {
                 TestResult.unsupported(test("query.xspec"), "XQuery XSpec tests are not supported"),
                 TestResult.skippedAfterFailure(test("z.xspec"), "Not run: fail-fast"));
 
-        Path index = HtmlIndexWriter.write(html, results, new CoberturaWriter.Summary(10, 7), 1.5);
+        Path index = HtmlIndexWriter.write(html, dir, results, new CoberturaWriter.Summary(10, 7), 1.5);
         assertEquals(html.resolve("index.html"), index);
         String s = Files.readString(index);
 
@@ -58,9 +58,19 @@ class HtmlIndexWriterTest {
     }
 
     @Test
+    void showsPathsBelowTheProjectRelativeToIt() {
+        Path project = Path.of("/home/me/project");
+        assertEquals("Error in src/main/xsl/a.xsl line 4; see src/main/xsl/b.xsl and /elsewhere/c.xsl",
+                HtmlIndexWriter.relativizePaths("Error in file:/home/me/project/src/main/xsl/a.xsl line 4; see "
+                        + "file:///home/me/project/src/main/xsl/b.xsl and /elsewhere/c.xsl", project));
+        assertEquals("/home/me/project-two/x.xsl",
+                HtmlIndexWriter.relativizePaths("/home/me/project-two/x.xsl", project));
+    }
+
+    @Test
     void allPassedWithoutCoverageColumn() throws Exception {
         Path html = dir.resolve("html");
-        String s = Files.readString(HtmlIndexWriter.write(html,
+        String s = Files.readString(HtmlIndexWriter.write(html, dir,
                 List.of(new TestResult(test("a.xspec"), 1, 0, 0, 0, 0.1, null, "", null, null, false)), null, 0.1));
         assertTrue(s.contains("All XSpec files passed"), s);
         assertFalse(s.contains("<th>Coverage</th>"), s);
