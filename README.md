@@ -1,5 +1,7 @@
 # XSpec Runner Maven Plugin
 
+[![CI](https://omarchy.tail226b31.ts.net/hutchkintoot/xspec-runner-maven-plugin/actions/workflows/ci.yml/badge.svg?branch=main)](https://omarchy.tail226b31.ts.net/hutchkintoot/xspec-runner-maven-plugin/actions?workflow=ci.yml)
+
 Runs [XSpec](https://github.com/xspec/xspec) tests for **XSLT** and **Schematron** from Maven.
 
 What it does differently:
