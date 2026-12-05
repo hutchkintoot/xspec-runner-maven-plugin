@@ -1,0 +1,36 @@
+name: Deploy
+
+# Pushing a tag such as v0.2.0 builds, tests and publishes that version to the
+# hutchkintoot Maven registry. The tag must match the version in pom.xml.
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          # Writes a settings.xml whose "forgejo" server (the id in
+          # distributionManagement) reads its credentials from these variables.
+          server-id: forgejo
+          server-username: MAVEN_DEPLOY_USER
+          server-password: MAVEN_DEPLOY_TOKEN
+      - name: Check the tag matches the pom version
+        run: |
+          version=$(./mvnw -B -q help:evaluate -Dexpression=project.version -DforceStdout)
+          tag="${GITHUB_REF_NAME}"
+          if [ "v$version" != "$tag" ]; then
+            echo "Tag $tag does not match the pom version $version" >&2
+            exit 1
+          fi
+      - name: Build, test and deploy
+        run: ./mvnw -B deploy
+        env:
+          MAVEN_DEPLOY_USER: ${{ secrets.MAVEN_DEPLOY_USER }}
+          MAVEN_DEPLOY_TOKEN: ${{ secrets.MAVEN_DEPLOY_TOKEN }}
