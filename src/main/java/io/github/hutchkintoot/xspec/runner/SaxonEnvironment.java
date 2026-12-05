@@ -1,0 +1,135 @@
+package io.github.hutchkintoot.xspec.runner;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URL;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import javax.xml.transform.stream.StreamSource;
+
+import io.github.hutchkintoot.xspec.runner.coverage.NodePositionFunctions;
+import net.sf.saxon.lib.CatalogResourceResolver;
+import net.sf.saxon.lib.Feature;
+import net.sf.saxon.s9api.Processor;
+import net.sf.saxon.s9api.SaxonApiException;
+import net.sf.saxon.s9api.XsltCompiler;
+import net.sf.saxon.s9api.XsltExecutable;
+import org.xmlresolver.ResolverFeature;
+import org.xmlresolver.XMLResolver;
+import org.xmlresolver.XMLResolverConfiguration;
+
+/**
+ * The Saxon processor shared by all test runs, and XSpec's own stylesheets compiled once.
+ * <p>
+ * A {@link Processor} and an {@link XsltExecutable} are safe to share between threads; compilers and
+ * transformers are not, and are created per use.
+ */
+public final class SaxonEnvironment {
+
+    /** XSpec's tool stylesheets, relative to the distribution's home. */
+    public enum Tool {
+        COMPILE_XSLT_TESTS("src/compiler/compile-xslt-tests.xsl"),
+        FORMAT_REPORT("src/reporter/format-xspec-report.xsl"),
+        COVERAGE_REPORT("src/reporter/coverage-report.xsl"),
+        SCHEMATRON_QUERY_BINDING("src/schematron/get-query-binding.xsl"),
+        SCHEMATRON_TO_XSLT("src/schematron/schut-to-xslt.xsl"),
+        SCHEMATRON_TO_XSPEC("src/schematron/schut-to-xspec.xsl"),
+        /** The plugin's own stylesheets: given a system id in the distribution so their includes resolve. */
+        JUNIT_REPORT("runner/junit-report.xsl"),
+        COVERAGE_LINES("runner/coverage-lines.xsl");
+
+        final String path;
+
+        Tool(String path) {
+            this.path = path;
+        }
+
+        boolean bundled() {
+            return path.startsWith("runner/");
+        }
+    }
+
+    private static final String RESOURCE_BASE = "/io/github/hutchkintoot/xspec/runner/";
+
+    private final Processor processor;
+    private final XSpecDistribution xspec;
+    private final Map<Tool, XsltExecutable> tools = new ConcurrentHashMap<>();
+
+    public SaxonEnvironment(XSpecDistribution xspec, boolean lineNumbering, List<Path> catalogs) {
+        this.xspec = xspec;
+        this.processor = new Processor(false);
+        // x:line-number / x:column-number are needed by XSpec's coverage reporter with Saxon-HE.
+        processor.registerExtensionFunction(NodePositionFunctions.lineNumber());
+        processor.registerExtensionFunction(NodePositionFunctions.columnNumber());
+        if ("HE".equals(processor.getSaxonEdition())) {
+            // PE and EE have saxon:timestamp() built in; XSpec needs it to time scenarios.
+            processor.registerExtensionFunction(new TimestampFunction());
+        }
+        if (lineNumbering) {
+            processor.setConfigurationProperty(Feature.LINE_NUMBERING, true);
+        }
+        if (catalogs != null && !catalogs.isEmpty()) {
+            XMLResolverConfiguration config = new XMLResolverConfiguration();
+            List<String> files = new ArrayList<>();
+            for (Path c : catalogs) {
+                files.add(c.toAbsolutePath().toUri().toString());
+            }
+            config.setFeature(ResolverFeature.CATALOG_FILES, files);
+            processor.setConfigurationProperty(Feature.RESOURCE_RESOLVER,
+                    new CatalogResourceResolver(new XMLResolver(config)));
+        }
+    }
+
+    public Processor processor() {
+        return processor;
+    }
+
+    public XSpecDistribution xspec() {
+        return xspec;
+    }
+
+    /** A fresh compiler; compilers are not thread-safe. */
+    public XsltCompiler newCompiler() {
+        return processor.newXsltCompiler();
+    }
+
+    /** The compiled tool stylesheet, compiled on first use and then shared. */
+    public XsltExecutable tool(Tool tool) throws SaxonApiException {
+        XsltExecutable executable = tools.get(tool);
+        if (executable != null) {
+            return executable;
+        }
+        synchronized (tools) {
+            executable = tools.get(tool);
+            if (executable == null) {
+                executable = compileTool(tool);
+                tools.put(tool, executable);
+            }
+            return executable;
+        }
+    }
+
+    private XsltExecutable compileTool(Tool tool) throws SaxonApiException {
+        XsltCompiler compiler = newCompiler();
+        Path location = xspec.resolve(tool.path);
+        if (!tool.bundled()) {
+            return compiler.compile(new StreamSource(location.toFile()));
+        }
+        String resource = RESOURCE_BASE + tool.path.substring("runner/".length());
+        URL url = SaxonEnvironment.class.getResource(resource);
+        if (url == null) {
+            throw new IllegalStateException("Missing resource " + resource);
+        }
+        try (InputStream in = url.openStream()) {
+            // The system id places the stylesheet beside XSpec's src folder, so that
+            // <xsl:include href="../src/..."/> resolves to the unpacked distribution.
+            return compiler.compile(new StreamSource(in, location.toUri().toString()));
+        } catch (IOException e) {
+            throw new SaxonApiException(e);
+        }
+    }
+}

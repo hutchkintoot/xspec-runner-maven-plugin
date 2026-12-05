@@ -1,0 +1,170 @@
+package io.github.hutchkintoot.xspec.runner;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.PathMatcher;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+
+/**
+ * Finds XSpec files below a directory and gives each one an id that is unique within the run.
+ */
+public final class TestDiscovery {
+
+    private TestDiscovery() {
+    }
+
+    /**
+     * @param baseDir   the test source directory
+     * @param includes  glob patterns relative to {@code baseDir}, e.g. {@code **}{@code /*.xspec}
+     * @param excludes  glob patterns relative to {@code baseDir}
+     * @param filters   optional {@code -Dxspec.test} patterns; a file is kept if it matches any of them
+     * @param warnings  receives a message for every id that had to be disambiguated
+     * @return the tests, sorted by relative path
+     */
+    public static List<XSpecTest> discover(Path baseDir, Collection<String> includes, Collection<String> excludes,
+            Collection<String> filters, Consumer<String> warnings) throws IOException {
+        if (!Files.isDirectory(baseDir)) {
+            return List.of();
+        }
+        List<PathMatcher> include = globs(includes);
+        List<PathMatcher> exclude = globs(excludes);
+        List<PathMatcher> filter = filterGlobs(filters);
+
+        List<String> relativePaths;
+        try (Stream<Path> files = Files.walk(baseDir)) {
+            relativePaths = files
+                    .filter(Files::isRegularFile)
+                    .map(p -> toSlashPath(baseDir.relativize(p)))
+                    .filter(rel -> matchesAny(include, rel) && !matchesAny(exclude, rel))
+                    .filter(rel -> filter.isEmpty() || matchesAny(filter, rel))
+                    .sorted()
+                    .toList();
+        }
+
+        Map<String, List<String>> byId = new HashMap<>();
+        for (String rel : relativePaths) {
+            byId.computeIfAbsent(idFor(rel), k -> new ArrayList<>()).add(rel);
+        }
+        List<XSpecTest> tests = new ArrayList<>(relativePaths.size());
+        for (String rel : relativePaths) {
+            String id = idFor(rel);
+            if (byId.get(id).size() > 1) {
+                String unique = id + "-" + shortHash(rel);
+                warnings.accept("Test id '" + id + "' is shared by " + byId.get(id)
+                        + "; using '" + unique + "' for " + rel);
+                id = unique;
+            }
+            tests.add(new XSpecTest(baseDir.resolve(rel).toAbsolutePath().normalize(), rel, id));
+        }
+        return tests;
+    }
+
+    /**
+     * Derives a dotted id from a relative path: directories become dot-separated segments, the extension is
+     * dropped, and characters that would make the id ambiguous or awkward in a file name become {@code _}.
+     * <p>
+     * {@code orders/v2/transform.xspec} gives {@code orders.v2.transform}.
+     */
+    public static String idFor(String relativePath) {
+        String withoutExtension = relativePath;
+        int slash = relativePath.lastIndexOf('/');
+        int dot = relativePath.lastIndexOf('.');
+        if (dot > slash) {
+            withoutExtension = relativePath.substring(0, dot);
+        }
+        StringBuilder id = new StringBuilder();
+        for (String segment : withoutExtension.split("/")) {
+            if (segment.isEmpty()) {
+                continue;
+            }
+            if (!id.isEmpty()) {
+                id.append('.');
+            }
+            id.append(segment.replaceAll("[^A-Za-z0-9_\\-]", "_"));
+        }
+        return id.toString();
+    }
+
+    static String shortHash(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest, 0, 4);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static String toSlashPath(Path path) {
+        return path.toString().replace(path.getFileSystem().getSeparator(), "/");
+    }
+
+    /** Compiles glob patterns; a pattern starting with {@code **}{@code /} also matches at the top level. */
+    static List<PathMatcher> globs(Collection<String> patterns) {
+        List<PathMatcher> matchers = new ArrayList<>();
+        if (patterns == null) {
+            return matchers;
+        }
+        for (String pattern : patterns) {
+            if (pattern == null || pattern.isBlank()) {
+                continue;
+            }
+            String p = pattern.trim().replace('\\', '/');
+            matchers.add(glob(p));
+            if (p.startsWith("**/")) {
+                matchers.add(glob(p.substring(3)));
+            }
+        }
+        return matchers;
+    }
+
+    /**
+     * Patterns given with {@code -Dxspec.test}: a plain name such as {@code transform} or {@code transform.xspec}
+     * matches that file in any folder; anything containing {@code /} or a wildcard is a glob on the relative path.
+     */
+    static List<PathMatcher> filterGlobs(Collection<String> filters) {
+        List<String> patterns = new ArrayList<>();
+        if (filters != null) {
+            for (String f : filters) {
+                if (f == null || f.isBlank()) {
+                    continue;
+                }
+                String p = f.trim().replace('\\', '/');
+                patterns.add(p);
+                if (!p.startsWith("**/")) {
+                    patterns.add("**/" + p);
+                }
+                if (!p.endsWith(".xspec") && !p.endsWith("*")) {
+                    patterns.add(p + ".xspec");
+                    patterns.add("**/" + p + ".xspec");
+                }
+            }
+        }
+        return globs(patterns);
+    }
+
+    private static PathMatcher glob(String pattern) {
+        return FileSystems.getDefault().getPathMatcher("glob:" + pattern);
+    }
+
+    private static boolean matchesAny(List<PathMatcher> matchers, String relativePath) {
+        Path p = Path.of(relativePath);
+        for (PathMatcher m : matchers) {
+            if (m.matches(p)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

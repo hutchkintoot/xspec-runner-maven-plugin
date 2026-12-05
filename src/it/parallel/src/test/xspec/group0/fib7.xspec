@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec" xmlns:f="urn:f"
+    stylesheet="../../../main/xsl/fib.xsl">
+  <x:scenario label="fib 22 (7)">
+    <x:context><n>22</n></x:context>
+    <x:expect label="is 17711"><fib>17711</fib></x:expect>
+  </x:scenario>
+  <x:scenario label="fib 10 (7)">
+    <x:call function="f:fib"><x:param select="10"/></x:call>
+    <x:expect label="is 55" select="55"/>
+  </x:scenario>
+</x:description>

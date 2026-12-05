@@ -1,0 +1,442 @@
+package io.github.hutchkintoot.xspec.runner;
+
+import java.io.File;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.nio.file.Path;
+import java.nio.file.PathMatcher;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
+
+import io.github.hutchkintoot.xspec.runner.coverage.CoberturaWriter;
+import io.github.hutchkintoot.xspec.runner.coverage.CoverageAggregator;
+import org.apache.maven.artifact.Artifact;
+import org.apache.maven.plugin.AbstractMojo;
+import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugin.descriptor.PluginDescriptor;
+import org.apache.maven.plugins.annotations.LifecyclePhase;
+import org.apache.maven.plugins.annotations.Mojo;
+import org.apache.maven.plugins.annotations.Parameter;
+import org.apache.maven.project.MavenProject;
+
+/**
+ * Runs XSpec tests for XSLT and Schematron, several files at a time, and writes JUnit XML results, optional
+ * HTML reports and optional Cobertura XML coverage.
+ */
+@Mojo(name = "test", defaultPhase = LifecyclePhase.TEST, threadSafe = true)
+public class XSpecTestMojo extends AbstractMojo {
+
+    /** Folder searched for XSpec files. */
+    @Parameter(property = "xspec.testSourceDirectory", defaultValue = "${project.basedir}/src/test/xspec")
+    private File testSourceDirectory;
+
+    /** Glob patterns, relative to {@code testSourceDirectory}, of the files to run. Default: {@code **}{@code /*.xspec}. */
+    @Parameter
+    private List<String> includes;
+
+    /** Glob patterns, relative to {@code testSourceDirectory}, of files not to run. */
+    @Parameter
+    private List<String> excludes;
+
+    /**
+     * Runs only matching files: comma-separated names ({@code transform}, {@code transform.xspec}) or globs on
+     * the relative path ({@code orders/**}).
+     */
+    @Parameter(property = "xspec.test")
+    private String test;
+
+    /**
+     * How many XSpec files run at the same time: a number, or a multiple of the CPU cores such as {@code 1C} or
+     * {@code 0.5C}.
+     */
+    @Parameter(property = "xspec.threads", defaultValue = "1C")
+    private String threads;
+
+    @Parameter(property = "xspec.skip", defaultValue = "false")
+    private boolean skip;
+
+    @Parameter(property = "skipTests", defaultValue = "false")
+    private boolean skipTests;
+
+    @Parameter(property = "maven.test.skip", defaultValue = "false")
+    private boolean mavenTestSkip;
+
+    /** Do not fail the build when tests fail or cannot run. */
+    @Parameter(property = "xspec.testFailureIgnore", defaultValue = "${maven.test.failure.ignore}")
+    private boolean testFailureIgnore;
+
+    /**
+     * Stop at the first XSpec file that fails or cannot run: files not yet started are not run and are reported
+     * as skipped. Files already running on other threads finish.
+     */
+    @Parameter(property = "xspec.failFast", defaultValue = "false")
+    private boolean failFast;
+
+    /** Fail the build when no XSpec file is found. */
+    @Parameter(property = "xspec.failIfNoTests", defaultValue = "false")
+    private boolean failIfNoTests;
+
+    /** Where {@code junit/}, {@code html/} and {@code coverage/} are written. */
+    @Parameter(property = "xspec.reportsDirectory", defaultValue = "${project.build.directory}/xspec-reports")
+    private File reportsDirectory;
+
+    /** Unpacked XSpec and intermediate files. */
+    @Parameter(property = "xspec.workDirectory", defaultValue = "${project.build.directory}/xspec")
+    private File workDirectory;
+
+    /** Also write XSpec's HTML reports (and HTML coverage reports when coverage is on). */
+    @Parameter(property = "xspec.htmlReports", defaultValue = "true")
+    private boolean htmlReports;
+
+    /**
+     * Ask XSpec to time each scenario, which gives JUnit test cases a time. Needs {@code saxon:timestamp()};
+     * turned off automatically when the Saxon edition in use does not provide it.
+     */
+    @Parameter(property = "xspec.measureTime", defaultValue = "true")
+    private boolean measureTime;
+
+    /** Collect coverage of XSLT tests and write {@code coverage/cobertura.xml}. */
+    @Parameter(property = "xspec.coverage", defaultValue = "false")
+    private boolean coverage;
+
+    /**
+     * Folders holding the stylesheets whose coverage is reported. Stylesheets here that no test reaches are
+     * reported as not covered. Default: {@code src/main}.
+     */
+    @Parameter
+    private List<File> coverageSourceDirectories;
+
+    /** Glob patterns, relative to a coverage source folder, of stylesheets to report. Default: {@code **}{@code /*.xsl}, {@code **}{@code /*.xslt}. */
+    @Parameter
+    private List<String> coverageIncludes;
+
+    @Parameter
+    private List<String> coverageExcludes;
+
+    /** XML catalog files used to resolve URIs in tests and stylesheets. Comma-separated with the property. */
+    @Parameter(property = "xspec.catalogs")
+    private List<File> catalogs;
+
+    @Parameter(defaultValue = "${project}", readonly = true, required = true)
+    private MavenProject project;
+
+    @Parameter(defaultValue = "${plugin}", readonly = true, required = true)
+    private PluginDescriptor plugin;
+
+    @Override
+    public void execute() throws MojoExecutionException, MojoFailureException {
+        if (skip || skipTests || mavenTestSkip) {
+            getLog().info("Tests are skipped.");
+            return;
+        }
+
+        Path testDir = testSourceDirectory.toPath().toAbsolutePath().normalize();
+        List<XSpecTest> tests;
+        try {
+            tests = TestDiscovery.discover(testDir,
+                    includes == null || includes.isEmpty() ? List.of("**/*.xspec") : includes,
+                    excludes,
+                    test == null ? List.of() : Arrays.asList(test.split(",")),
+                    msg -> getLog().warn(msg));
+        } catch (IOException e) {
+            throw new MojoExecutionException("Cannot search " + testDir + " for XSpec files", e);
+        }
+        if (tests.isEmpty()) {
+            String msg = "No XSpec files found in " + testDir;
+            if (failIfNoTests) {
+                throw new MojoFailureException(msg);
+            }
+            getLog().info(msg);
+            return;
+        }
+
+        Path work = workDirectory.toPath().toAbsolutePath().normalize();
+        XSpecDistribution xspec = unpackXSpec(work.resolve("home"));
+        SaxonEnvironment env = new SaxonEnvironment(xspec, coverage,
+                catalogs == null ? List.of() : catalogs.stream().map(File::toPath).toList());
+
+        boolean timing = measureTime && timestampAvailable(env);
+        XSpecRunner runner = new XSpecRunner(env, new XSpecRunner.Options(work.resolve("work"),
+                reportsDirectory.toPath().toAbsolutePath().normalize(), htmlReports, coverage, timing, hostname()));
+
+        int threadCount = Math.min(parseThreads(threads), tests.size());
+        printHeader(tests.size(), threadCount);
+        long start = System.nanoTime();
+        List<TestResult> results = runAll(runner, tests, threadCount);
+        double wallSeconds = (System.nanoTime() - start) / 1e9;
+
+        CoberturaWriter.Summary coverageSummary = coverage ? writeCoverage(env, results) : null;
+        summarise(results, coverageSummary, wallSeconds);
+    }
+
+    private XSpecDistribution unpackXSpec(Path home) throws MojoExecutionException {
+        Artifact zip = plugin.getArtifacts().stream()
+                .filter(a -> "io.xspec".equals(a.getGroupId()) && "xspec".equals(a.getArtifactId())
+                        && "zip".equals(a.getType()))
+                .findFirst()
+                .orElseThrow(() -> new MojoExecutionException(
+                        "The XSpec distribution (io.xspec:xspec:zip:enduser-files) is missing from the plugin's dependencies"));
+        try {
+            getLog().debug("Using XSpec " + zip.getVersion() + " from " + zip.getFile());
+            return XSpecDistribution.unpack(zip.getFile().toPath(), home);
+        } catch (IOException e) {
+            throw new MojoExecutionException("Cannot unpack XSpec " + zip.getFile(), e);
+        }
+    }
+
+    /** Compiles a one-line stylesheet to find out whether {@code saxon:timestamp()} exists in this edition. */
+    private boolean timestampAvailable(SaxonEnvironment env) {
+        String xsl = "<xsl:stylesheet version='3.0' xmlns:xsl='http://www.w3.org/1999/XSL/Transform' "
+                + "xmlns:saxon='http://saxon.sf.net/'><xsl:template name='xsl:initial-template'>"
+                + "<xsl:sequence select=\"function-available('saxon:timestamp', 0)\"/></xsl:template></xsl:stylesheet>";
+        try {
+            var exec = env.newCompiler().compile(new javax.xml.transform.stream.StreamSource(new java.io.StringReader(xsl)));
+            boolean available = exec.load30().callTemplate(null).itemAt(0).getStringValue().equals("true");
+            if (!available) {
+                getLog().debug("saxon:timestamp() is not available; JUnit test cases get no times");
+            }
+            return available;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private List<TestResult> runAll(XSpecRunner runner, List<XSpecTest> tests, int threadCount)
+            throws MojoExecutionException {
+        ExecutorService pool = Executors.newFixedThreadPool(threadCount, new java.util.concurrent.ThreadFactory() {
+            private final AtomicInteger n = new AtomicInteger();
+
+            @Override
+            public Thread newThread(Runnable r) {
+                Thread t = new Thread(r, "xspec-" + n.incrementAndGet());
+                t.setDaemon(true);
+                return t;
+            }
+        });
+        CompletionService<TestResult> completion = new ExecutorCompletionService<>(pool);
+        AtomicReference<XSpecTest> firstFailure = new AtomicReference<>();
+        try {
+            for (XSpecTest t : tests) {
+                completion.submit(() -> {
+                    XSpecTest failed = firstFailure.get();
+                    if (failFast && failed != null) {
+                        return runner.skipAfterFailure(t, "Not run: fail-fast after a failure in " + failed);
+                    }
+                    TestResult result = runner.run(t);
+                    if (failFast && !result.successful()) {
+                        firstFailure.compareAndSet(null, t);
+                    }
+                    return result;
+                });
+            }
+            List<TestResult> results = new ArrayList<>(tests.size());
+            for (int i = 0; i < tests.size(); i++) {
+                TestResult result = completion.take().get();
+                report(result);
+                results.add(result);
+            }
+            results.sort(Comparator.comparing(r -> r.test().relativePath()));
+            long notRun = results.stream().filter(TestResult::skippedAfterFailure).count();
+            if (notRun > 0) {
+                getLog().warn(String.format(Locale.ROOT,
+                        "Fail-fast: %d XSpec file%s not run after a failure in %s", notRun,
+                        notRun == 1 ? "" : "s", firstFailure.get()));
+            }
+            return results;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new MojoExecutionException("Interrupted while running XSpec tests", e);
+        } catch (ExecutionException e) {
+            throw new MojoExecutionException("XSpec run failed", e.getCause());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** Logs one finished file in one go, so output from parallel runs does not interleave. */
+    private void report(TestResult r) {
+        if (r.skippedAfterFailure()) {
+            getLog().debug(r.unsupported() + ": " + r.test());
+            return;
+        }
+        if (r.unsupported() != null) {
+            getLog().warn("Skipped " + r.test() + ": " + r.unsupported());
+            return;
+        }
+        String line = String.format(Locale.ROOT, "Tests run: %d, Failures: %d, Errors: %d, Skipped: %d, "
+                + "Time elapsed: %.3f s%s - in %s", r.tests(), r.failures(), r.errors(), r.skipped(), r.seconds(),
+                r.successful() ? "" : " <<< FAILURE!", r.test());
+        StringBuilder block = new StringBuilder(line);
+        if (r.error() != null) {
+            block.append(System.lineSeparator()).append("  ").append(r.error().replace("\n", "\n  "));
+        }
+        boolean showMessages = !r.successful() && r.messages() != null && !r.messages().isBlank();
+        if (showMessages) {
+            block.append(System.lineSeparator()).append("  Output:").append(System.lineSeparator()).append("  ")
+                    .append(r.messages().strip().replace("\n", "\n  "));
+        }
+        if (r.successful()) {
+            getLog().info(block);
+            if (r.messages() != null && !r.messages().isBlank() && getLog().isDebugEnabled()) {
+                getLog().debug("Output of " + r.test() + ":" + System.lineSeparator() + r.messages().strip());
+            }
+        } else {
+            getLog().error(block);
+        }
+    }
+
+    private void printHeader(int files, int threadCount) {
+        getLog().info("");
+        getLog().info("-------------------------------------------------------");
+        getLog().info(" X S P E C   T E S T S");
+        getLog().info("-------------------------------------------------------");
+        getLog().info(String.format(Locale.ROOT, "Running %d XSpec file%s on %d thread%s", files,
+                files == 1 ? "" : "s", threadCount, threadCount == 1 ? "" : "s"));
+    }
+
+    private CoberturaWriter.Summary writeCoverage(SaxonEnvironment env, List<TestResult> results)
+            throws MojoExecutionException {
+        Path basedir = project.getBasedir().toPath().toAbsolutePath().normalize();
+        List<Path> sourceDirs = (coverageSourceDirectories == null || coverageSourceDirectories.isEmpty())
+                ? List.of(basedir.resolve("src/main"))
+                : coverageSourceDirectories.stream().map(f -> f.toPath().toAbsolutePath().normalize()).toList();
+        Predicate<Path> inScope = coverageScope(sourceDirs, env.xspec().home(), workDirectory.toPath());
+
+        CoverageAggregator aggregator = new CoverageAggregator(env, inScope, msg -> getLog().warn(msg));
+        for (TestResult r : results) {
+            if (r.coverageTrace() != null) {
+                aggregator.addTrace(r.coverageTrace());
+            }
+        }
+        try {
+            aggregator.addUncovered(CoverageAggregator.listStylesheets(sourceDirs, inScope));
+            Path out = reportsDirectory.toPath().resolve("coverage").resolve("cobertura.xml");
+            CoberturaWriter.Summary summary = CoberturaWriter.write(aggregator.lines(), basedir, out,
+                    plugin.getVersion(), System.currentTimeMillis());
+            getLog().info("Coverage report: " + out);
+            return summary;
+        } catch (IOException e) {
+            throw new MojoExecutionException("Cannot write the coverage report", e);
+        }
+    }
+
+    private Predicate<Path> coverageScope(List<Path> sourceDirs, Path xspecHome, Path work) {
+        List<PathMatcher> include = TestDiscovery.globs(coverageIncludes == null || coverageIncludes.isEmpty()
+                ? List.of("**/*.xsl", "**/*.xslt") : coverageIncludes);
+        List<PathMatcher> exclude = TestDiscovery.globs(coverageExcludes);
+        Path workDir = work.toAbsolutePath().normalize();
+        Path home = xspecHome.toAbsolutePath().normalize();
+        return file -> {
+            Path f = file.toAbsolutePath().normalize();
+            if (f.startsWith(home) || f.startsWith(workDir)) {
+                return false;
+            }
+            for (Path dir : sourceDirs) {
+                if (f.startsWith(dir)) {
+                    Path rel = dir.relativize(f);
+                    return include.stream().anyMatch(m -> m.matches(rel))
+                            && exclude.stream().noneMatch(m -> m.matches(rel));
+                }
+            }
+            return false;
+        };
+    }
+
+    private void summarise(List<TestResult> results, CoberturaWriter.Summary coverageSummary, double wallSeconds)
+            throws MojoFailureException {
+        int tests = 0;
+        int failures = 0;
+        int errors = 0;
+        int skipped = 0;
+        List<TestResult> bad = new ArrayList<>();
+        for (TestResult r : results) {
+            tests += r.tests();
+            failures += r.failures();
+            errors += r.errors();
+            skipped += r.skipped();
+            if (!r.successful()) {
+                bad.add(r);
+            }
+        }
+        getLog().info("");
+        getLog().info("Results:");
+        getLog().info("");
+        for (TestResult r : bad) {
+            getLog().error(String.format(Locale.ROOT, "  %s: %s", r.test(),
+                    r.errors() > 0 ? "error: " + firstLine(r.error()) : r.failures() + " failed"));
+        }
+        if (!bad.isEmpty()) {
+            getLog().info("");
+        }
+        long notRun = results.stream().filter(TestResult::skippedAfterFailure).count();
+        String totals = String.format(Locale.ROOT, "Tests run: %d, Failures: %d, Errors: %d, Skipped: %d%s",
+                tests, failures, errors, skipped,
+                notRun > 0 ? ", XSpec files not run (fail-fast): " + notRun : "");
+        if (bad.isEmpty()) {
+            getLog().info(totals);
+        } else {
+            getLog().error(totals);
+        }
+        double fileSeconds = results.stream().mapToDouble(TestResult::seconds).sum();
+        getLog().info(String.format(Locale.ROOT, "Time elapsed: %.3f s (%.3f s summed over all files)",
+                wallSeconds, fileSeconds));
+        if (coverageSummary != null) {
+            getLog().info(String.format(Locale.ROOT, "Line coverage: %.1f%% (%d of %d lines)",
+                    coverageSummary.lineRate() * 100, coverageSummary.linesCovered(), coverageSummary.linesValid()));
+        }
+        getLog().info("JUnit reports: " + reportsDirectory.toPath().resolve("junit"));
+        getLog().info("");
+
+        if (!bad.isEmpty()) {
+            String msg = "There are XSpec test failures. See the reports in " + reportsDirectory.toPath().resolve("junit");
+            if (testFailureIgnore) {
+                getLog().error(msg);
+            } else {
+                throw new MojoFailureException(msg);
+            }
+        }
+    }
+
+    private static String firstLine(String s) {
+        if (s == null) {
+            return "";
+        }
+        int nl = s.indexOf('\n');
+        return nl < 0 ? s : s.substring(0, nl);
+    }
+
+    /** {@code 4} → 4; {@code 1C} → number of cores; {@code 0.5C} → half of them; never less than 1. */
+    static int parseThreads(String value) {
+        String v = value == null ? "1" : value.trim().toUpperCase(Locale.ROOT);
+        try {
+            if (v.endsWith("C")) {
+                double factor = Double.parseDouble(v.substring(0, v.length() - 1));
+                return Math.max(1, (int) (factor * Runtime.getRuntime().availableProcessors()));
+            }
+            return Math.max(1, Integer.parseInt(v));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("xspec.threads must be a number or a multiple of cores such as 1C, not '"
+                    + value + "'", e);
+        }
+    }
+
+    private static String hostname() {
+        try {
+            return InetAddress.getLocalHost().getHostName();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+}

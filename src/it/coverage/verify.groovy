@@ -1,0 +1,28 @@
+def file = new File(basedir, 'target/xspec-reports/coverage/cobertura.xml')
+assert file.isFile()
+def parser = new groovy.xml.XmlSlurper(false, false, true)
+parser.setFeature('http://apache.org/xml/features/nonvalidating/load-external-dtd', false)
+def cov = parser.parse(file)
+def classes = cov.packages.package.classes.class
+def byFile = classes.collectEntries { [(it.@filename.toString()): it] }
+println "Cobertura classes: ${byFile.keySet()}"
+assert byFile.keySet() == ['src/main/xsl/main.xsl', 'src/main/xsl/lib/util.xsl', 'src/main/xsl/untested.xsl'] as Set
+
+def hits = { cls -> cls.lines.line.collectEntries { [(it.@number.toInteger()): it.@hits.toInteger()] } }
+def main = hits(byFile['src/main/xsl/main.xsl'])
+println "main.xsl: $main"
+assert main[6] > 0 : 'template for a is hit'
+assert main[10] == 0 : 'template for b is missed'
+def util = hits(byFile['src/main/xsl/lib/util.xsl'])
+println "util.xsl: $util"
+assert util[4] > 0 : 'util template is hit (by util.xspec)'
+def untested = hits(byFile['src/main/xsl/untested.xsl'])
+println "untested.xsl: $untested"
+assert !untested.isEmpty() && untested.values().every { it == 0 }
+
+assert cov.@'lines-valid'.toInteger() > 0
+assert cov.sources.source.text() == basedir.canonicalPath.replace('\\', '/')
+assert new File(basedir, 'target/xspec-reports/html/main-coverage.html').isFile()
+def log = new File(basedir, 'build.log').text
+assert log.contains('Line coverage: ')
+return true

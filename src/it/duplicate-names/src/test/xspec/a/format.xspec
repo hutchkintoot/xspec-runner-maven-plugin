@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec"
+    stylesheet="../../../main/xsl/a/format.xsl">
+  <x:scenario label="format">
+    <x:context><item>1</item></x:context>
+    <x:expect label="prefixes the item"><out>a:1</out></x:expect>
+  </x:scenario>
+</x:description>

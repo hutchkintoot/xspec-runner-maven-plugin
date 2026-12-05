@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec" stylesheet="../../main/xsl/main.xsl">
+  <x:scenario label="c">
+    <x:context><c/></x:context>
+    <x:expect label="from util"><from-util/></x:expect>
+  </x:scenario>
+</x:description>

@@ -1,0 +1,210 @@
+# XSpec Runner Maven Plugin
+
+Runs [XSpec](https://github.com/xspec/xspec) tests for **XSLT** and **Schematron** from Maven.
+
+What it does differently:
+
+- **Parallel runs.** XSpec files run on a thread pool inside the Maven JVM (`threads`, default one per CPU core).
+  Each run gets its own Saxon transformer, coverage listener and message buffer, so runs never share state.
+  Each file's log output is printed in one piece when it finishes.
+- **Same file names in different folders.** Every test gets an id from its path
+  (`orders/v2/transform.xspec` → `orders.v2.transform`). The id names its JUnit file, its suite and its class
+  name. Intermediate files and HTML reports are stored in folders that mirror the test tree, so nothing is
+  overwritten.
+- **CI-standard output.** Test results are written as JUnit XML (`TEST-*.xml`). Coverage is written as
+  **Cobertura XML**, which GitLab, the Jenkins Coverage plugin, Codecov, Azure DevOps and others read. JUnit XML
+  has no coverage format.
+
+It uses XSpec's own compiler and reporters (the `io.xspec:xspec` distribution from Maven Central) and
+Saxon-HE 13.
+
+## Usage
+
+```xml
+<plugin>
+  <groupId>io.github.hutchkintoot</groupId>
+  <artifactId>xspec-runner-maven-plugin</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <executions>
+    <execution>
+      <goals>
+        <goal>test</goal>
+      </goals>
+    </execution>
+  </executions>
+  <configuration>
+    <threads>1C</threads>
+    <coverage>true</coverage>
+  </configuration>
+</plugin>
+```
+
+By default the goal is bound to the `test` phase and looks for `src/test/xspec/**/*.xspec`.
+
+```sh
+mvn verify                                   # run everything
+mvn verify -Dxspec.threads=4                 # four files at a time
+mvn verify -Dxspec.test='orders/**'          # only some files (name or glob, comma-separated)
+mvn verify -Dxspec.coverage                  # also write coverage
+mvn verify -Dxspec.failFast                  # stop at the first failing file
+mvn verify -DskipTests                       # skip (also -Dxspec.skip, -Dmaven.test.skip)
+mvn xspec-runner:test                        # run the goal on its own
+```
+
+## Output
+
+Everything goes under `target/xspec-reports/` (`reportsDirectory`):
+
+| Path | Content |
+|---|---|
+| `junit/TEST-<id>.xml` | JUnit XML for each XSpec file |
+| `html/<path>/<name>.html` | XSpec's HTML report (`htmlReports`) |
+| `html/<path>/<name>-coverage.html` | XSpec's HTML coverage report (`coverage` and `htmlReports`) |
+| `coverage/cobertura.xml` | Cobertura line coverage for all files (`coverage`) |
+
+Intermediate files (the compiled tests, raw XSpec reports and coverage traces) go to
+`target/xspec/work/<path>/<name>/`. XSpec itself is unpacked to `target/xspec/home/`.
+
+### JUnit XML
+
+For `orders/v2/transform.xspec`:
+
+```xml
+<testsuites name="orders.v2.transform" tests="3" failures="1" errors="0" skipped="0" time="0.412">
+  <testsuite name="orders.v2.transform / totals" tests="3" failures="1" errors="0" skipped="0" time="0.020"
+             timestamp="2026-12-05T13:27:11" hostname="build-7" file="orders/v2/transform.xspec">
+    <testcase name="totals with a discount subtracts it" classname="orders.v2.transform"
+              file="orders/v2/transform.xspec" time="0.010">
+      <failure message="expect assertion failed" type="xspec.AssertionFailure">Expected Result: 90</failure>
+    </testcase>
+    …
+    <system-out>xsl:message output of the run</system-out>
+  </testsuite>
+</testsuites>
+```
+
+- There is one `testsuite` per top-level scenario. Each `testcase` name is made of the labels of its enclosing
+  scenarios followed by the label of its `x:expect`.
+- Pending scenarios and expectations are written as `<skipped>`.
+- An XSpec file that cannot be compiled or run (for example, a syntax error in the stylesheet) becomes one
+  `testcase` with an `<error>` holding the compiler messages. The remaining files still run.
+- XQuery XSpec files, and Schematron files with an XQuery query binding, are reported as skipped.
+- Scenario times come from XSpec's `measure-time` option. With Saxon-HE the plugin supplies the
+  `saxon:timestamp()` function it needs.
+
+### Cobertura XML
+
+- Coverage is measured for XSLT tests only, the same as in XSpec. A line counts as hit, missed or ignored by
+  XSpec's own rules (`coverage-report.xsl`), so the numbers match XSpec's HTML coverage report.
+- A line's `hits` value is the number of XSpec files that ran it.
+- The project folder is the `<source>`. Each `filename` is relative to it (for example `src/main/xsl/main.xsl`),
+  which GitLab and Codecov need to place coverage on the right lines. Folders become packages, and stylesheets
+  become classes.
+- Stylesheets in `coverageSourceDirectories` that no test reaches are reported with 0 % coverage.
+- XSpec does not measure branches, so every branch count is 0.
+
+## Configuration
+
+| Parameter | Property | Default | |
+|---|---|---|---|
+| `testSourceDirectory` | `xspec.testSourceDirectory` | `src/test/xspec` | Where to look for XSpec files |
+| `includes` / `excludes` | | `**/*.xspec` / none | Globs relative to `testSourceDirectory` |
+| `test` | `xspec.test` | | Comma-separated names (`transform`) or globs (`orders/**`) |
+| `threads` | `xspec.threads` | `1C` | A number, or a multiple of the CPU cores (`2C`, `0.5C`) |
+| `skip` | `xspec.skip` | `false` | Also honours `skipTests` and `maven.test.skip` |
+| `failFast` | `xspec.failFast` | `false` | Stop at the first XSpec file that fails or cannot run (see below) |
+| `testFailureIgnore` | `xspec.testFailureIgnore` | `${maven.test.failure.ignore}` | Do not fail the build on failures or errors |
+| `failIfNoTests` | `xspec.failIfNoTests` | `false` | |
+| `reportsDirectory` | `xspec.reportsDirectory` | `target/xspec-reports` | |
+| `workDirectory` | `xspec.workDirectory` | `target/xspec` | |
+| `htmlReports` | `xspec.htmlReports` | `true` | XSpec's HTML reports |
+| `measureTime` | `xspec.measureTime` | `true` | Time each scenario |
+| `coverage` | `xspec.coverage` | `false` | Write Cobertura coverage of XSLT tests |
+| `coverageSourceDirectories` | | `src/main` | Folders of stylesheets whose coverage is reported |
+| `coverageIncludes` / `coverageExcludes` | | `**/*.xsl`, `**/*.xslt` / none | Globs relative to those folders |
+| `catalogs` | `xspec.catalogs` | | XML catalog files used to resolve URIs |
+
+The build fails after every file has run and every report has been written, so CI always gets complete
+reports.
+
+### Fail fast
+
+With `failFast`, once an XSpec file has a failing test or cannot be compiled or run, files that have not
+started yet are not run:
+
+- Each file that is not run still gets a JUnit file holding one skipped test case
+  ("Not run: fail-fast after a failure in …"), so CI lists it.
+- Files already running on other threads finish and are reported normally. With `threads` greater than 1,
+  more than one failure can therefore show up.
+- The summary shows how many files were not run, and the build fails as usual.
+- Coverage, when enabled, covers only the files that ran.
+
+### Other XSpec or Saxon versions
+
+XSpec and Saxon are ordinary plugin dependencies, so you can override them:
+
+```xml
+<plugin>
+  <groupId>io.github.hutchkintoot</groupId>
+  <artifactId>xspec-runner-maven-plugin</artifactId>
+  <version>…</version>
+  <dependencies>
+    <dependency>
+      <groupId>io.xspec</groupId>
+      <artifactId>xspec</artifactId>
+      <version>4.1.2</version>
+      <classifier>enduser-files</classifier>
+      <type>zip</type>
+    </dependency>
+  </dependencies>
+</plugin>
+```
+
+Coverage uses some of Saxon's internal classes, as XSpec's own coverage listener does, so it is tied to
+Saxon 13.
+
+## CI examples
+
+GitLab:
+
+```yaml
+test:
+  script: mvn -B verify -Dxspec.coverage
+  coverage: '/Line coverage: (\d+\.\d+)%/'
+  artifacts:
+    when: always
+    reports:
+      junit: target/xspec-reports/junit/TEST-*.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: target/xspec-reports/coverage/cobertura.xml
+```
+
+Jenkins (JUnit and Coverage plugins):
+
+```groovy
+sh 'mvn -B verify -Dxspec.coverage'
+junit 'target/xspec-reports/junit/TEST-*.xml'
+recordCoverage tools: [[parser: 'COBERTURA', pattern: 'target/xspec-reports/coverage/cobertura.xml']]
+```
+
+GitHub Actions: point any JUnit reporter (for example `mikepenz/action-junit-report`) at
+`target/xspec-reports/junit/TEST-*.xml`, and any Cobertura reader (for example Codecov) at
+`target/xspec-reports/coverage/cobertura.xml`.
+
+## Not supported
+
+- XQuery XSpec tests, and Schematron with an XQuery binding (XQS). Both are reported as skipped.
+- XProc XSpec tests.
+- Coverage for Schematron. XSpec measures coverage only for XSLT.
+
+## Building
+
+```sh
+mvn verify     # unit tests and the integration tests in src/it (maven-invoker-plugin)
+```
+
+## Licence
+
+MIT. `CoverageTraceListener` is ported from XSpec's `XSLTCoverageTraceListener` (MIT, © Jeni Tennison and the
+XSpec contributors).

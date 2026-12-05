@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec"
+    xmlns:my="urn:my"
+    stylesheet="../../main/xsl/hello.xsl">
+
+  <x:scenario label="greeting">
+    <x:context><name>World</name></x:context>
+    <x:expect label="says hello"><greeting>Hello, World!</greeting></x:expect>
+  </x:scenario>
+
+  <x:scenario label="shout">
+    <x:call function="my:shout"><x:param select="'hi'"/></x:call>
+    <x:expect label="upper case with bang" select="'HI!'"/>
+    <x:scenario label="pending one" pending="not ready">
+      <x:call function="my:shout"><x:param select="'x'"/></x:call>
+      <x:expect label="later" select="'X!'"/>
+    </x:scenario>
+  </x:scenario>
+</x:description>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec" stylesheet="../../main/xsl/broken.xsl">
+  <x:scenario label="root">
+    <x:context><a/></x:context>
+    <x:expect label="anything" select="()"/>
+  </x:scenario>
+</x:description>

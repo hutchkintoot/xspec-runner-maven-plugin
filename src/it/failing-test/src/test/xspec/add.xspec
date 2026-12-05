@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec" xmlns:f="urn:f"
+    stylesheet="../../main/xsl/add.xsl">
+  <x:scenario label="add">
+    <x:call function="f:add"><x:param select="1"/><x:param select="2"/></x:call>
+    <x:expect label="is the sum" select="3"/>
+  </x:scenario>
+  <x:scenario label="add zero">
+    <x:call function="f:add"><x:param select="0"/><x:param select="-1"/></x:call>
+    <x:expect label="is zero" select="0"/>
+  </x:scenario>
+</x:description>
