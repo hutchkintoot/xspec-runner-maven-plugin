@@ -24,7 +24,7 @@ Saxon-HE 13.
 <plugin>
   <groupId>io.github.hutchkintoot</groupId>
   <artifactId>xspec-runner-maven-plugin</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.1.0</version>
   <executions>
     <execution>
       <goals>
@@ -37,6 +37,17 @@ Saxon-HE 13.
     <coverage>true</coverage>
   </configuration>
 </plugin>
+```
+
+The plugin is published to the `hutchkintoot` Maven registry on Forgejo, so add it as a plugin repository:
+
+```xml
+<pluginRepositories>
+  <pluginRepository>
+    <id>forgejo</id>
+    <url>https://omarchy.tail226b31.ts.net/api/packages/hutchkintoot/maven</url>
+  </pluginRepository>
+</pluginRepositories>
 ```
 
 By default the goal is bound to the `test` phase and looks for `src/test/xspec/**/*.xspec`.
