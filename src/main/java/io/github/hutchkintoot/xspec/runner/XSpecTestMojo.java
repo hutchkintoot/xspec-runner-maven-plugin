@@ -42,12 +42,15 @@ public class XSpecTestMojo extends AbstractMojo {
     @Parameter(property = "xspec.testSourceDirectory", defaultValue = "${project.basedir}/src/test/xspec")
     private File testSourceDirectory;
 
-    /** Glob patterns, relative to {@code testSourceDirectory}, of the files to run. Default: {@code **}{@code /*.xspec}. */
-    @Parameter
+    /**
+     * Glob patterns, relative to {@code testSourceDirectory}, of the files to run. Default: {@code **}{@code /*.xspec}.
+     * Comma-separated with the property.
+     */
+    @Parameter(property = "xspec.includes")
     private List<String> includes;
 
-    /** Glob patterns, relative to {@code testSourceDirectory}, of files not to run. */
-    @Parameter
+    /** Glob patterns, relative to {@code testSourceDirectory}, of files not to run. Comma-separated with the property. */
+    @Parameter(property = "xspec.excludes")
     private List<String> excludes;
 
     /**
@@ -113,16 +116,16 @@ public class XSpecTestMojo extends AbstractMojo {
 
     /**
      * Folders holding the stylesheets whose coverage is reported. Stylesheets here that no test reaches are
-     * reported as not covered. Default: {@code src/main}.
+     * reported as not covered. Default: {@code src/main}. Comma-separated with the property.
      */
-    @Parameter
+    @Parameter(property = "xspec.coverageSourceDirectories")
     private List<File> coverageSourceDirectories;
 
     /** Glob patterns, relative to a coverage source folder, of stylesheets to report. Default: {@code **}{@code /*.xsl}, {@code **}{@code /*.xslt}. */
-    @Parameter
+    @Parameter(property = "xspec.coverageIncludes")
     private List<String> coverageIncludes;
 
-    @Parameter
+    @Parameter(property = "xspec.coverageExcludes")
     private List<String> coverageExcludes;
 
     /** XML catalog files used to resolve URIs in tests and stylesheets. Comma-separated with the property. */
@@ -165,7 +168,8 @@ public class XSpecTestMojo extends AbstractMojo {
         Path work = workDirectory.toPath().toAbsolutePath().normalize();
         XSpecDistribution xspec = unpackXSpec(work.resolve("home"));
         SaxonEnvironment env = new SaxonEnvironment(xspec, coverage,
-                catalogs == null ? List.of() : catalogs.stream().map(File::toPath).toList());
+                catalogs == null ? List.of() : catalogs.stream()
+                        .map(f -> project.getBasedir().toPath().resolve(f.toPath()).normalize()).toList());
 
         boolean timing = measureTime && timestampAvailable(env);
         XSpecRunner runner = new XSpecRunner(env, new XSpecRunner.Options(work.resolve("work"),
@@ -311,7 +315,7 @@ public class XSpecTestMojo extends AbstractMojo {
         Path basedir = project.getBasedir().toPath().toAbsolutePath().normalize();
         List<Path> sourceDirs = (coverageSourceDirectories == null || coverageSourceDirectories.isEmpty())
                 ? List.of(basedir.resolve("src/main"))
-                : coverageSourceDirectories.stream().map(f -> f.toPath().toAbsolutePath().normalize()).toList();
+                : coverageSourceDirectories.stream().map(f -> basedir.resolve(f.toPath()).normalize()).toList();
         Predicate<Path> inScope = coverageScope(sourceDirs, env.xspec().home(), workDirectory.toPath());
 
         CoverageAggregator aggregator = new CoverageAggregator(env, inScope, msg -> getLog().warn(msg));

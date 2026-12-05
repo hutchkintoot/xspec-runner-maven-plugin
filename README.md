@@ -108,7 +108,7 @@ For `orders/v2/transform.xspec`:
 | Parameter | Property | Default | |
 |---|---|---|---|
 | `testSourceDirectory` | `xspec.testSourceDirectory` | `src/test/xspec` | Where to look for XSpec files |
-| `includes` / `excludes` | | `**/*.xspec` / none | Globs relative to `testSourceDirectory` |
+| `includes` / `excludes` | `xspec.includes` / `xspec.excludes` | `**/*.xspec` / none | Globs relative to `testSourceDirectory` |
 | `test` | `xspec.test` | | Comma-separated names (`transform`) or globs (`orders/**`) |
 | `threads` | `xspec.threads` | `1C` | A number, or a multiple of the CPU cores (`2C`, `0.5C`) |
 | `skip` | `xspec.skip` | `false` | Also honours `skipTests` and `maven.test.skip` |
@@ -120,9 +120,18 @@ For `orders/v2/transform.xspec`:
 | `htmlReports` | `xspec.htmlReports` | `true` | XSpec's HTML reports |
 | `measureTime` | `xspec.measureTime` | `true` | Time each scenario |
 | `coverage` | `xspec.coverage` | `false` | Write Cobertura coverage of XSLT tests |
-| `coverageSourceDirectories` | | `src/main` | Folders of stylesheets whose coverage is reported |
-| `coverageIncludes` / `coverageExcludes` | | `**/*.xsl`, `**/*.xslt` / none | Globs relative to those folders |
+| `coverageSourceDirectories` | `xspec.coverageSourceDirectories` | `src/main` | Folders of stylesheets whose coverage is reported |
+| `coverageIncludes` / `coverageExcludes` | `xspec.coverageIncludes` / `xspec.coverageExcludes` | `**/*.xsl`, `**/*.xslt` / none | Globs relative to those folders |
 | `catalogs` | `xspec.catalogs` | | XML catalog files used to resolve URIs |
+
+Every option can also be given on the command line with its property, which is useful when running the
+goal without configuring the plugin in a pom (`mvn io.github.hutchkintoot:xspec-runner-maven-plugin:<version>:test`):
+
+- **List options** (`includes`, `excludes`, `coverageSourceDirectories`, `coverageIncludes`,
+  `coverageExcludes`, `catalogs`) take comma-separated values, for example
+  `-Dxspec.excludes='slow/**,wip/**'`.
+- **Relative paths** are resolved against the project folder.
+- **A pom `<configuration>` value wins** over the property.
 
 The build fails after every file has run and every report has been written, so CI always gets complete
 reports.
