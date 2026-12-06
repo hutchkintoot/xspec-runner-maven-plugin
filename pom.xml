@@ -259,8 +259,8 @@
             <configuration>
               <publishingServerId>central</publishingServerId>
               <deploymentName>${project.artifactId} ${project.version}</deploymentName>
-              <!-- Wait in the Portal for a manual Publish; fail the build if validation fails -->
-              <autoPublish>false</autoPublish>
+              <!-- Publish as soon as Central has validated the upload; fail the build if validation fails -->
+              <autoPublish>true</autoPublish>
               <waitUntil>validated</waitUntil>
             </configuration>
           </plugin>
