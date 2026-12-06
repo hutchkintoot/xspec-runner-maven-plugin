@@ -1,6 +1,6 @@
 # XSpec Runner Maven Plugin
 
-[![CI](https://omarchy.tail226b31.ts.net/hutchkintoot/xspec-runner-maven-plugin/actions/workflows/ci.yml/badge.svg?branch=main)](https://omarchy.tail226b31.ts.net/hutchkintoot/xspec-runner-maven-plugin/actions?workflow=ci.yml)
+[![CI](https://github.com/hutchkintoot/xspec-runner-maven-plugin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hutchkintoot/xspec-runner-maven-plugin/actions/workflows/ci.yml)
 
 Runs [XSpec](https://github.com/xspec/xspec) tests for **XSLT** and **Schematron** from Maven.
 
@@ -41,15 +41,29 @@ Saxon-HE 13.
 </plugin>
 ```
 
-The plugin is published to the `hutchkintoot` Maven registry on Forgejo, so add it as a plugin repository:
+The plugin is published to GitHub Packages, so add it as a plugin repository:
 
 ```xml
 <pluginRepositories>
   <pluginRepository>
-    <id>forgejo</id>
-    <url>https://omarchy.tail226b31.ts.net/api/packages/hutchkintoot/maven</url>
+    <id>github</id>
+    <url>https://maven.pkg.github.com/hutchkintoot/xspec-runner-maven-plugin</url>
   </pluginRepository>
 </pluginRepositories>
+```
+
+GitHub Packages needs a login even to download. Create a classic personal access token with the `read:packages` scope and add it to `~/.m2/settings.xml` under the same id:
+
+```xml
+<settings>
+  <servers>
+    <server>
+      <id>github</id>
+      <username>YOUR_GITHUB_LOGIN</username>
+      <password>YOUR_TOKEN</password>
+    </server>
+  </servers>
+</settings>
 ```
 
 By default the goal is bound to the `test` phase and looks for `src/test/xspec/**/*.xspec`.
