@@ -132,6 +132,8 @@ For `orders/v2/transform.xspec`:
 | `catalogs` | `xspec.catalogs` | | XML catalog files used to resolve URIs |
 | `initializers` | `xspec.initializers` | | Saxon initializer classes to run, like `-init:` (see below) |
 | `configurationFile` | `xspec.configurationFile` | | A Saxon configuration file to build the processor from |
+| `saxonEdition` | `xspec.saxonEdition` | `auto` | `auto`: Saxon-PE/EE when on the plugin's classpath, else HE; `HE`: always HE |
+| `licenseFileLocation` | `xspec.licenseFileLocation` | | The Saxon-PE/EE licence file |
 
 Every option can also be given on the command line with its property, which is useful when running the
 goal without configuring the plugin in a pom (`mvn io.github.hutchkintoot:xspec-runner-maven-plugin:<version>:test`):
@@ -211,6 +213,42 @@ XSpec and Saxon are ordinary plugin dependencies, so you can override them:
 
 Coverage uses some of Saxon's internal classes, as XSpec's own coverage listener does, so it is tied to
 Saxon 13.
+
+### Saxon-PE and Saxon-EE
+
+To run tests with Saxon-PE or Saxon-EE, add it to the plugin's dependencies from Saxonica's repository:
+
+```xml
+<pluginRepositories>
+  <pluginRepository>
+    <id>saxonica</id>
+    <url>https://dev.saxonica.com/maven</url>
+  </pluginRepository>
+</pluginRepositories>
+…
+<plugin>
+  <groupId>io.github.hutchkintoot</groupId>
+  <artifactId>xspec-runner-maven-plugin</artifactId>
+  <version>…</version>
+  <configuration>
+    <licenseFileLocation>${user.home}/saxon/saxon-license.lic</licenseFileLocation>
+  </configuration>
+  <dependencies>
+    <dependency>
+      <groupId>com.saxonica</groupId>
+      <artifactId>Saxon-PE</artifactId>
+      <version>13.1</version>
+    </dependency>
+  </dependencies>
+</plugin>
+```
+
+- With the default `saxonEdition` of `auto`, the plugin creates a licensed configuration, which is PE or EE
+  when its classes are present. Set `saxonEdition` to `HE` to keep using Saxon-HE.
+- The header of the test output names the edition in use, for example `with Saxon-PE 13.1`.
+- Without `licenseFileLocation`, Saxon looks for `saxon-license.lic` in its usual places, for example the
+  folder named by the `SAXON_HOME` environment variable.
+- Use PE or EE 13.x: coverage relies on Saxon 13 internals.
 
 ## CI examples
 

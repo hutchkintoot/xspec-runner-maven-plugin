@@ -60,4 +60,18 @@ class SaxonEnvironmentTest {
                 .load30().callTemplate(null);
         assertEquals("hello from an initializer", result.itemAt(0).getStringValue());
     }
+
+    @Test
+    void edition() throws SaxonApiException {
+        for (var edition : SaxonEnvironment.Edition.values()) {
+            // only Saxon-HE is on the test classpath: auto falls back to it
+            var env = new SaxonEnvironment(null, new SaxonEnvironment.Settings(false, null, null, null, edition, null));
+            assertEquals("HE", env.processor().getSaxonEdition());
+            assertTrue(env.describe().startsWith("Saxon-HE 13."), env.describe());
+        }
+        assertEquals(SaxonEnvironment.Edition.AUTO, SaxonEnvironment.Edition.parse(null));
+        assertEquals(SaxonEnvironment.Edition.AUTO, SaxonEnvironment.Edition.parse("Auto"));
+        assertEquals(SaxonEnvironment.Edition.HE, SaxonEnvironment.Edition.parse("he"));
+        assertThrows(IllegalArgumentException.class, () -> SaxonEnvironment.Edition.parse("EE"));
+    }
 }
