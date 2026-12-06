@@ -26,7 +26,7 @@ Saxon-HE 13.
 <plugin>
   <groupId>io.github.hutchkintoot</groupId>
   <artifactId>xspec-runner-maven-plugin</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
   <executions>
     <execution>
       <goals>
@@ -41,30 +41,9 @@ Saxon-HE 13.
 </plugin>
 ```
 
-The plugin is published to GitHub Packages, so add it as a plugin repository:
-
-```xml
-<pluginRepositories>
-  <pluginRepository>
-    <id>github</id>
-    <url>https://maven.pkg.github.com/hutchkintoot/xspec-runner-maven-plugin</url>
-  </pluginRepository>
-</pluginRepositories>
-```
-
-GitHub Packages needs a login even to download. Create a classic personal access token with the `read:packages` scope and add it to `~/.m2/settings.xml` under the same id:
-
-```xml
-<settings>
-  <servers>
-    <server>
-      <id>github</id>
-      <username>YOUR_GITHUB_LOGIN</username>
-      <password>YOUR_TOKEN</password>
-    </server>
-  </servers>
-</settings>
-```
+The plugin is on Maven Central from 0.3.0, so no extra repository or login is needed. Version 0.2.0 is
+only on GitHub Packages (`https://maven.pkg.github.com/hutchkintoot/xspec-runner-maven-plugin`), which needs a
+GitHub token with `read:packages` even to download.
 
 By default the goal is bound to the `test` phase and looks for `src/test/xspec/**/*.xspec`.
 
@@ -239,6 +218,23 @@ GitHub Actions: point any JUnit reporter (for example `mikepenz/action-junit-rep
 
 ```sh
 mvn verify     # unit tests and the integration tests in src/it (maven-invoker-plugin)
+```
+
+## Releasing
+
+1. In a pull request, set the version in `pom.xml` to the release (for example `0.3.0`) and merge it.
+2. Tag the merge and push the tag: `git tag -a v0.3.0 -m "Release 0.3.0" && git push origin v0.3.0`.
+   The Deploy workflow builds, signs and uploads the release to the Central Portal.
+3. On [central.sonatype.com](https://central.sonatype.com/publishing/deployments), check the validated
+   deployment and click **Publish**. It shows up on Maven Central after a few minutes, and can never be
+   changed or removed afterwards.
+4. In another pull request, move `pom.xml` to the next `-SNAPSHOT` version.
+
+To check the release build locally without uploading anything, run it on a non-SNAPSHOT version (signing
+uses your gpg agent):
+
+```sh
+mvn deploy -P release -DskipUpload
 ```
 
 ## Licence
