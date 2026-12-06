@@ -64,13 +64,40 @@ public final class SaxonEnvironment {
      * @param initializers      class names of {@link Initializer}s run on the configuration before anything is
      *                          compiled, loaded from the plugin's class loader
      * @param configurationFile a Saxon configuration file the processor is built from, or {@code null}
+     * @param edition           which Saxon edition to use when there is no configuration file
+     * @param licenseFile       the Saxon-PE/EE licence file, or {@code null} for Saxon's own search
      */
     public record Settings(boolean lineNumbering, List<Path> catalogs, List<String> initializers,
-            Path configurationFile) {
+            Path configurationFile, Edition edition, Path licenseFile) {
+
+        public Settings(boolean lineNumbering, List<Path> catalogs, List<String> initializers,
+                Path configurationFile) {
+            this(lineNumbering, catalogs, initializers, configurationFile, Edition.AUTO, null);
+        }
 
         public Settings {
             catalogs = catalogs == null ? List.of() : List.copyOf(catalogs);
             initializers = initializers == null ? List.of() : List.copyOf(initializers);
+            edition = edition == null ? Edition.AUTO : edition;
+        }
+    }
+
+    /** Which Saxon edition to create. */
+    public enum Edition {
+        /** Saxon-PE or Saxon-EE when on the classpath (a licensed configuration), otherwise Saxon-HE. */
+        AUTO,
+        /** Always Saxon-HE, even when PE or EE is on the classpath. */
+        HE;
+
+        /** {@code auto} or {@code HE}, case ignored. */
+        public static Edition parse(String value) {
+            if (value == null || value.isBlank() || value.trim().equalsIgnoreCase("auto")) {
+                return AUTO;
+            }
+            if (value.trim().equalsIgnoreCase("HE")) {
+                return HE;
+            }
+            throw new IllegalArgumentException("xspec.saxonEdition must be auto or HE, not '" + value + "'");
         }
     }
 
@@ -88,7 +115,11 @@ public final class SaxonEnvironment {
         this.xspec = xspec;
         this.processor = settings.configurationFile() != null
                 ? fromConfigurationFile(settings.configurationFile())
-                : new Processor(false);
+                : new Processor(settings.edition() == Edition.AUTO);
+        if (settings.licenseFile() != null) {
+            processor.setConfigurationProperty(Feature.LICENSE_FILE_LOCATION,
+                    settings.licenseFile().toAbsolutePath().toString());
+        }
         // x:line-number / x:column-number are needed by XSpec's coverage reporter with Saxon-HE.
         processor.registerExtensionFunction(NodePositionFunctions.lineNumber());
         processor.registerExtensionFunction(NodePositionFunctions.columnNumber());
@@ -144,6 +175,11 @@ public final class SaxonEnvironment {
                     ? ite.getCause() : e;
             throw new SaxonApiException("The Saxon initializer " + className + " failed: " + cause, cause);
         }
+    }
+
+    /** For example {@code Saxon-PE 13.1}. */
+    public String describe() {
+        return "Saxon-" + processor.getSaxonEdition() + " " + processor.getSaxonProductVersion();
     }
 
     public Processor processor() {

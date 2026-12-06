@@ -148,6 +148,18 @@ public class XSpecTestMojo extends AbstractMojo {
     @Parameter(property = "xspec.configurationFile")
     private File configurationFile;
 
+    /**
+     * Which Saxon edition to use: {@code auto} uses Saxon-PE or Saxon-EE when it is added to the plugin's
+     * dependencies (with a licence), and Saxon-HE otherwise; {@code HE} always uses Saxon-HE. Ignored when
+     * {@code configurationFile} is set: the file decides.
+     */
+    @Parameter(property = "xspec.saxonEdition", defaultValue = "auto")
+    private String saxonEdition;
+
+    /** The Saxon-PE/EE licence file. Default: Saxon's own search for {@code saxon-license.lic}. */
+    @Parameter(property = "xspec.licenseFileLocation")
+    private File licenseFileLocation;
+
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     private MavenProject project;
 
@@ -190,7 +202,11 @@ public class XSpecTestMojo extends AbstractMojo {
                     catalogs == null ? List.of() : catalogs.stream()
                             .map(f -> basedir.resolve(f.toPath()).normalize()).toList(),
                     initializers,
-                    configurationFile == null ? null : basedir.resolve(configurationFile.toPath()).normalize()));
+                    configurationFile == null ? null : basedir.resolve(configurationFile.toPath()).normalize(),
+                    SaxonEnvironment.Edition.parse(saxonEdition),
+                    licenseFileLocation == null ? null : basedir.resolve(licenseFileLocation.toPath()).normalize()));
+        } catch (IllegalArgumentException e) {
+            throw new MojoExecutionException(e.getMessage(), e);
         } catch (SaxonApiException e) {
             throw new MojoExecutionException("Cannot set up Saxon: " + e.getMessage(), e);
         }
@@ -200,7 +216,7 @@ public class XSpecTestMojo extends AbstractMojo {
                 reportsDirectory.toPath().toAbsolutePath().normalize(), htmlReports, coverage, timing, hostname()));
 
         int threadCount = Math.min(parseThreads(threads), tests.size());
-        printHeader(tests.size(), threadCount);
+        printHeader(tests.size(), threadCount, env.describe());
         long start = System.nanoTime();
         List<TestResult> results = runAll(runner, tests, threadCount);
         double wallSeconds = (System.nanoTime() - start) / 1e9;
@@ -337,13 +353,13 @@ public class XSpecTestMojo extends AbstractMojo {
         }
     }
 
-    private void printHeader(int files, int threadCount) {
+    private void printHeader(int files, int threadCount, String saxon) {
         getLog().info("");
         getLog().info("-------------------------------------------------------");
         getLog().info(" X S P E C   T E S T S");
         getLog().info("-------------------------------------------------------");
-        getLog().info(String.format(Locale.ROOT, "Running %d XSpec file%s on %d thread%s", files,
-                files == 1 ? "" : "s", threadCount, threadCount == 1 ? "" : "s"));
+        getLog().info(String.format(Locale.ROOT, "Running %d XSpec file%s on %d thread%s with %s", files,
+                files == 1 ? "" : "s", threadCount, threadCount == 1 ? "" : "s", saxon));
     }
 
     private CoberturaWriter.Summary writeCoverage(SaxonEnvironment env, List<TestResult> results)
