@@ -175,6 +175,10 @@
           <localRepositoryPath>${project.build.directory}/local-repo</localRepositoryPath>
           <settingsFile>src/it/settings.xml</settingsFile>
           <postBuildHookScript>verify</postBuildHookScript>
+          <!-- Libraries the other projects use as plugin dependencies, installed into the local repository first -->
+          <setupIncludes>
+            <setupInclude>setup-*/pom.xml</setupInclude>
+          </setupIncludes>
           <showErrors>true</showErrors>
           <streamLogsOnFailures>true</streamLogsOnFailures>
           <goals>

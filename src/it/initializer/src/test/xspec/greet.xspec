@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec" stylesheet="../../main/xsl/greet.xsl">
+  <x:scenario label="an extension function registered by an initializer">
+    <x:context><greet/></x:context>
+    <x:expect label="is called"><greeting>hello from an initializer</greeting></x:expect>
+  </x:scenario>
+</x:description>
