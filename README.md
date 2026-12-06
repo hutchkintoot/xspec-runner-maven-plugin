@@ -243,5 +243,5 @@ mvn verify     # unit tests and the integration tests in src/it (maven-invoker-p
 
 ## Licence
 
-MIT. `CoverageTraceListener` is ported from XSpec's `XSLTCoverageTraceListener` (MIT, © Jeni Tennison and the
+MIT, see [LICENSE](LICENSE). `CoverageTraceListener` is ported from XSpec's `XSLTCoverageTraceListener` (MIT, © Jeni Tennison and the
 XSpec contributors).
