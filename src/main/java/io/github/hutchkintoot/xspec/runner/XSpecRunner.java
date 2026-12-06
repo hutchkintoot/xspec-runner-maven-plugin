@@ -30,6 +30,7 @@ import net.sf.saxon.s9api.XmlProcessingError;
 import net.sf.saxon.s9api.Xslt30Transformer;
 import net.sf.saxon.s9api.XsltCompiler;
 import net.sf.saxon.s9api.XsltExecutable;
+import net.sf.saxon.trans.XPathException;
 
 /**
  * Runs one XSpec file through XSpec's pipeline in-process and writes its reports.
@@ -176,7 +177,8 @@ public final class XSpecRunner {
             } catch (Exception writeFailure) {
                 messages.append("Could not write JUnit report: ").append(writeFailure).append('\n');
             }
-            return new TestResult(test, 1, 0, 1, 0, seconds(start), error, messages.toString(), null, null, false);
+            return new TestResult(test, 1, 0, 1, 0, seconds(start), error, messages.toString(), null, null, false,
+                    e);
         }
     }
 
@@ -334,8 +336,7 @@ public final class XSpecRunner {
             w.writeStartElement("error");
             w.writeAttribute("message", firstLine(error));
             w.writeAttribute("type", cause != null ? cause.getClass().getName() : "error");
-            w.writeCharacters(cause instanceof SaxonApiException || cause == null
-                    ? error : error + "\n\n" + stackTrace(cause));
+            w.writeCharacters(cause == null || !unexpected(cause) ? error : error + "\n\n" + stackTrace(cause));
             w.writeEndElement();
         } else {
             w.writeStartElement("skipped");
@@ -391,6 +392,25 @@ public final class XSpecRunner {
         }
         line.append(": ").append(error.getMessage());
         messages.append(line).append('\n');
+    }
+
+    /**
+     * Whether an exception is something other than an ordinary Saxon static or dynamic error: its innermost
+     * cause is not a {@link SaxonApiException} or {@link XPathException}. Such exceptions are almost always a
+     * bug in Saxon, an extension function or the plugin rather than in the test, so their stack trace matters.
+     */
+    static boolean unexpected(Throwable e) {
+        Throwable root = rootCause(e);
+        return !(root instanceof SaxonApiException || root instanceof XPathException);
+    }
+
+    /** The innermost cause of an exception. */
+    static Throwable rootCause(Throwable e) {
+        Throwable root = e;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        return root;
     }
 
     static String describe(Throwable e) {

@@ -223,7 +223,7 @@ public class XSpecTestMojo extends AbstractMojo {
 
         CoberturaWriter.Summary coverageSummary = coverage ? writeCoverage(env, results) : null;
         Path index = htmlReports ? writeIndex(results, coverageSummary, wallSeconds) : null;
-        summarise(results, coverageSummary, wallSeconds, index);
+        summarise(runner, results, coverageSummary, wallSeconds, index);
     }
 
     /** Writes {@code html/index.html}; a failure here is logged and does not change the build result. */
@@ -300,7 +300,7 @@ public class XSpecTestMojo extends AbstractMojo {
             List<TestResult> results = new ArrayList<>(tests.size());
             for (int i = 0; i < tests.size(); i++) {
                 TestResult result = completion.take().get();
-                report(result);
+                report(runner, result);
                 results.add(result);
             }
             results.sort(Comparator.comparing(r -> r.test().relativePath()));
@@ -322,7 +322,7 @@ public class XSpecTestMojo extends AbstractMojo {
     }
 
     /** Logs one finished file in one go, so output from parallel runs does not interleave. */
-    private void report(TestResult r) {
+    private void report(XSpecRunner runner, TestResult r) {
         if (r.skippedAfterFailure()) {
             getLog().debug(r.unsupported() + ": " + r.test());
             return;
@@ -338,6 +338,12 @@ public class XSpecTestMojo extends AbstractMojo {
         if (r.error() != null) {
             block.append(System.lineSeparator()).append("  ").append(r.error().replace("\n", "\n  "));
         }
+        if (r.cause() != null && XSpecRunner.unexpected(r.cause())) {
+            block.append(System.lineSeparator()).append("  ")
+                    .append(topFrames(r.cause(), STACK_FRAMES).replace("\n", "\n  "))
+                    .append(System.lineSeparator()).append("  (full stack trace in ")
+                    .append(runner.junitFile(r.test())).append(')');
+        }
         boolean showMessages = !r.successful() && r.messages() != null && !r.messages().isBlank();
         if (showMessages) {
             block.append(System.lineSeparator()).append("  Output:").append(System.lineSeparator()).append("  ")
@@ -350,7 +356,27 @@ public class XSpecTestMojo extends AbstractMojo {
             }
         } else {
             getLog().error(block);
+            if (r.cause() != null && getLog().isDebugEnabled()) {
+                getLog().debug("Stack trace for " + r.test() + ":", r.cause());
+            }
         }
+    }
+
+    /** How many stack frames of an unexpected exception are shown at error level. */
+    private static final int STACK_FRAMES = 5;
+
+    /** The innermost cause's class, message and first {@code frames} stack frames. */
+    static String topFrames(Throwable e, int frames) {
+        Throwable root = XSpecRunner.rootCause(e);
+        StringBuilder out = new StringBuilder(root.toString());
+        StackTraceElement[] trace = root.getStackTrace();
+        for (int i = 0; i < Math.min(frames, trace.length); i++) {
+            out.append("\n    at ").append(trace[i]);
+        }
+        if (trace.length > frames) {
+            out.append("\n    ... ").append(trace.length - frames).append(" more");
+        }
+        return out.toString();
     }
 
     private void printHeader(int files, int threadCount, String saxon) {
@@ -410,7 +436,7 @@ public class XSpecTestMojo extends AbstractMojo {
         };
     }
 
-    private void summarise(List<TestResult> results, CoberturaWriter.Summary coverageSummary, double wallSeconds,
+    private void summarise(XSpecRunner runner, List<TestResult> results, CoberturaWriter.Summary coverageSummary, double wallSeconds,
             Path index) throws MojoFailureException {
         int tests = 0;
         int failures = 0;
@@ -430,8 +456,9 @@ public class XSpecTestMojo extends AbstractMojo {
         getLog().info("Results:");
         getLog().info("");
         for (TestResult r : bad) {
-            getLog().error(String.format(Locale.ROOT, "  %s: %s", r.test(),
-                    r.errors() > 0 ? "error: " + firstLine(r.error()) : r.failures() + " failed"));
+            getLog().error(String.format(Locale.ROOT, "  %s: %s", r.test(), r.errors() > 0
+                    ? "error: " + firstLine(r.error()) + " (see " + runner.junitFile(r.test()) + ")"
+                    : r.failures() + " failed"));
         }
         if (!bad.isEmpty()) {
             getLog().info("");

@@ -16,9 +16,18 @@ import java.nio.file.Path;
  * @param coverageTrace the coverage trace written for this run, or {@code null}
  * @param unsupported   why the file was not run (e.g. an XQuery test), or {@code null}
  * @param skippedAfterFailure the file was not run because another file failed first and fail-fast is on
+ * @param cause         the exception that stopped the run, when {@code errors > 0}, or {@code null}
  */
 public record TestResult(XSpecTest test, int tests, int failures, int errors, int skipped, double seconds,
-        String error, String messages, Path coverageTrace, String unsupported, boolean skippedAfterFailure) {
+        String error, String messages, Path coverageTrace, String unsupported, boolean skippedAfterFailure,
+        Throwable cause) {
+
+    /** A result with no exception attached. */
+    public TestResult(XSpecTest test, int tests, int failures, int errors, int skipped, double seconds,
+            String error, String messages, Path coverageTrace, String unsupported, boolean skippedAfterFailure) {
+        this(test, tests, failures, errors, skipped, seconds, error, messages, coverageTrace, unsupported,
+                skippedAfterFailure, null);
+    }
 
     public boolean successful() {
         return failures == 0 && errors == 0;
