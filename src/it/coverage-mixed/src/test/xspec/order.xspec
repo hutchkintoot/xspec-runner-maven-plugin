@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec"
+    schematron="../../main/schematron/order.sch">
+  <x:scenario label="order without id">
+    <x:context><order><line/></order></x:context>
+    <x:expect-assert id="has-id" label="fails has-id"/>
+    <x:expect-not-report id="big" label="is not big"/>
+  </x:scenario>
+  <x:scenario label="big order with id">
+    <x:context><order id="1"><line/><line/><line/></order></x:context>
+    <x:expect-not-assert id="has-id" label="passes has-id"/>
+    <x:expect-report id="big" label="is big"/>
+  </x:scenario>
+</x:description>
