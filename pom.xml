@@ -22,23 +22,20 @@
     <url>https://github.com/hutchkintoot/xspec-runner-maven-plugin</url>
   </scm>
 
-  <distributionManagement>
-    <repository>
-      <id>github</id>
-      <url>https://maven.pkg.github.com/hutchkintoot/xspec-runner-maven-plugin</url>
-    </repository>
-    <snapshotRepository>
-      <id>github</id>
-      <url>https://maven.pkg.github.com/hutchkintoot/xspec-runner-maven-plugin</url>
-    </snapshotRepository>
-  </distributionManagement>
-
   <licenses>
     <license>
       <name>MIT License</name>
       <url>https://opensource.org/licenses/MIT</url>
     </license>
   </licenses>
+
+  <developers>
+    <developer>
+      <id>hutchkintoot</id>
+      <name>Johan Mörén</name>
+      <url>https://github.com/hutchkintoot</url>
+    </developer>
+  </developers>
 
   <prerequisites>
     <maven>3.9.0</maven>
@@ -197,4 +194,78 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!--
+      Release to Maven Central: ./mvnw deploy -P release
+      Adds the sources and javadoc jars, signs every file with GPG and uploads the bundle to the Central Portal
+      (server id "central" in settings.xml holds the Portal user token). The deploy workflow signs with
+      -Dgpg.signer=bc and the key in MAVEN_GPG_KEY; locally the gpg executable and its agent are used.
+      With -DskipUpload the bundle is only built, in target/central-publishing.
+    -->
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-source-plugin</artifactId>
+            <version>3.3.1</version>
+            <executions>
+              <execution>
+                <id>attach-sources</id>
+                <goals>
+                  <goal>jar-no-fork</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>3.12.0</version>
+            <executions>
+              <execution>
+                <id>attach-javadocs</id>
+                <goals>
+                  <goal>jar</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <configuration>
+              <!-- Read the passphrase only from MAVEN_GPG_PASSPHRASE or the agent, never from the pom or settings -->
+              <bestPractices>true</bestPractices>
+            </configuration>
+            <executions>
+              <execution>
+                <id>sign-artifacts</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <deploymentName>${project.artifactId} ${project.version}</deploymentName>
+              <!-- Wait in the Portal for a manual Publish; fail the build if validation fails -->
+              <autoPublish>false</autoPublish>
+              <waitUntil>validated</waitUntil>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>
