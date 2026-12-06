@@ -130,6 +130,8 @@ For `orders/v2/transform.xspec`:
 | `coverageSourceDirectories` | `xspec.coverageSourceDirectories` | `src/main` | Folders of stylesheets whose coverage is reported |
 | `coverageIncludes` / `coverageExcludes` | `xspec.coverageIncludes` / `xspec.coverageExcludes` | `**/*.xsl`, `**/*.xslt` / none | Globs relative to those folders |
 | `catalogs` | `xspec.catalogs` | | XML catalog files used to resolve URIs |
+| `initializers` | `xspec.initializers` | | Saxon initializer classes to run, like `-init:` (see below) |
+| `configurationFile` | `xspec.configurationFile` | | A Saxon configuration file to build the processor from |
 
 Every option can also be given on the command line with its property, which is useful when running the
 goal without configuring the plugin in a pom (`mvn io.github.hutchkintoot:xspec-runner-maven-plugin:<version>:test`):
@@ -154,6 +156,37 @@ started yet are not run:
   more than one failure can therefore show up.
 - The summary shows how many files were not run, and the build fails as usual.
 - Coverage, when enabled, covers only the files that ran.
+
+### Extension functions and Saxon configuration
+
+Libraries that register extension functions with a Saxon initializer (Saxon's `-init:` option) work if you
+add the library as a plugin dependency and name the class in `initializers`. For example, DocBook xslTNG:
+
+```xml
+<plugin>
+  <groupId>io.github.hutchkintoot</groupId>
+  <artifactId>xspec-runner-maven-plugin</artifactId>
+  <version>…</version>
+  <configuration>
+    <initializers>
+      <initializer>org.docbook.xsltng.extensions.Register</initializer>
+    </initializers>
+  </configuration>
+  <dependencies>
+    <dependency>
+      <groupId>org.docbook</groupId>
+      <artifactId>docbook-xslTNG</artifactId>
+      <version>…</version>
+    </dependency>
+  </dependencies>
+</plugin>
+```
+
+- Initializers run once, on the processor that all threads share, before any stylesheet is compiled.
+- A class that cannot be loaded or that fails stops the build before any test runs.
+- For other Saxon settings, point `configurationFile` at a
+  [Saxon configuration file](https://www.saxonica.com/documentation13/index.html#!configuration/configuration-file).
+  The plugin's own settings (catalogs, initializers, line numbering for coverage) are applied on top of it.
 
 ### Other XSpec or Saxon versions
 

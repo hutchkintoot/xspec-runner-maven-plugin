@@ -2,6 +2,7 @@ package io.github.hutchkintoot.xspec.runner;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -9,11 +10,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import javax.xml.transform.TransformerException;
 import javax.xml.transform.stream.StreamSource;
 
 import io.github.hutchkintoot.xspec.runner.coverage.NodePositionFunctions;
 import net.sf.saxon.lib.CatalogResourceResolver;
 import net.sf.saxon.lib.Feature;
+import net.sf.saxon.lib.Initializer;
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XsltCompiler;
@@ -53,15 +56,39 @@ public final class SaxonEnvironment {
         }
     }
 
+    /**
+     * How the processor is set up.
+     *
+     * @param lineNumbering     keep line numbers of source documents (needed for coverage)
+     * @param catalogs          XML catalog files used to resolve URIs
+     * @param initializers      class names of {@link Initializer}s run on the configuration before anything is
+     *                          compiled, loaded from the plugin's class loader
+     * @param configurationFile a Saxon configuration file the processor is built from, or {@code null}
+     */
+    public record Settings(boolean lineNumbering, List<Path> catalogs, List<String> initializers,
+            Path configurationFile) {
+
+        public Settings {
+            catalogs = catalogs == null ? List.of() : List.copyOf(catalogs);
+            initializers = initializers == null ? List.of() : List.copyOf(initializers);
+        }
+    }
+
     private static final String RESOURCE_BASE = "/io/github/hutchkintoot/xspec/runner/";
 
     private final Processor processor;
     private final XSpecDistribution xspec;
     private final Map<Tool, XsltExecutable> tools = new ConcurrentHashMap<>();
 
-    public SaxonEnvironment(XSpecDistribution xspec, boolean lineNumbering, List<Path> catalogs) {
+    /**
+     * @throws SaxonApiException when the configuration file cannot be read, or an initializer cannot be loaded or
+     *                           fails
+     */
+    public SaxonEnvironment(XSpecDistribution xspec, Settings settings) throws SaxonApiException {
         this.xspec = xspec;
-        this.processor = new Processor(false);
+        this.processor = settings.configurationFile() != null
+                ? fromConfigurationFile(settings.configurationFile())
+                : new Processor(false);
         // x:line-number / x:column-number are needed by XSpec's coverage reporter with Saxon-HE.
         processor.registerExtensionFunction(NodePositionFunctions.lineNumber());
         processor.registerExtensionFunction(NodePositionFunctions.columnNumber());
@@ -69,18 +96,53 @@ public final class SaxonEnvironment {
             // PE and EE have saxon:timestamp() built in; XSpec needs it to time scenarios.
             processor.registerExtensionFunction(new TimestampFunction());
         }
-        if (lineNumbering) {
+        if (settings.lineNumbering()) {
             processor.setConfigurationProperty(Feature.LINE_NUMBERING, true);
         }
-        if (catalogs != null && !catalogs.isEmpty()) {
+        if (!settings.catalogs().isEmpty()) {
             XMLResolverConfiguration config = new XMLResolverConfiguration();
             List<String> files = new ArrayList<>();
-            for (Path c : catalogs) {
+            for (Path c : settings.catalogs()) {
                 files.add(c.toAbsolutePath().toUri().toString());
             }
             config.setFeature(ResolverFeature.CATALOG_FILES, files);
             processor.setConfigurationProperty(Feature.RESOURCE_RESOLVER,
                     new CatalogResourceResolver(new XMLResolver(config)));
+        }
+        for (String initializer : settings.initializers()) {
+            initialize(initializer.trim());
+        }
+    }
+
+    private static Processor fromConfigurationFile(Path file) throws SaxonApiException {
+        try {
+            return new Processor(new StreamSource(file.toFile()));
+        } catch (RuntimeException e) {
+            // e.g. a feature that needs a licensed edition
+            throw new SaxonApiException("Cannot use the Saxon configuration file " + file + ": " + e.getMessage(), e);
+        }
+    }
+
+    /** Runs one initializer, like Saxon's {@code -init:} option. */
+    private void initialize(String className) throws SaxonApiException {
+        Class<?> type;
+        try {
+            type = Class.forName(className, true, SaxonEnvironment.class.getClassLoader());
+        } catch (ClassNotFoundException | LinkageError e) {
+            throw new SaxonApiException("Cannot load the Saxon initializer " + className
+                    + "; add the library that holds it to the plugin's dependencies", e);
+        }
+        if (!Initializer.class.isAssignableFrom(type)) {
+            throw new SaxonApiException("The Saxon initializer " + className + " does not implement "
+                    + Initializer.class.getName());
+        }
+        try {
+            Initializer instance = (Initializer) type.getDeclaredConstructor().newInstance();
+            instance.initialize(processor.getUnderlyingConfiguration());
+        } catch (ReflectiveOperationException | TransformerException | RuntimeException e) {
+            Throwable cause = e instanceof InvocationTargetException ite && ite.getCause() != null
+                    ? ite.getCause() : e;
+            throw new SaxonApiException("The Saxon initializer " + className + " failed: " + cause, cause);
         }
     }
 

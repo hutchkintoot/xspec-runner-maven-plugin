@@ -21,6 +21,7 @@ import java.util.function.Predicate;
 
 import io.github.hutchkintoot.xspec.runner.coverage.CoberturaWriter;
 import io.github.hutchkintoot.xspec.runner.coverage.CoverageAggregator;
+import net.sf.saxon.s9api.SaxonApiException;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -132,6 +133,21 @@ public class XSpecTestMojo extends AbstractMojo {
     @Parameter(property = "xspec.catalogs")
     private List<File> catalogs;
 
+    /**
+     * Class names of Saxon initializers ({@code net.sf.saxon.lib.Initializer}) to run on the processor before any
+     * stylesheet is compiled, like Saxon's {@code -init:} option. Libraries use them to register extension
+     * functions. The classes are loaded from the plugin's dependencies. Comma-separated with the property.
+     */
+    @Parameter(property = "xspec.initializers")
+    private List<String> initializers;
+
+    /**
+     * A Saxon configuration file the processor is built from, to set Saxon features and resources. The
+     * plugin's own settings (catalogs, initializers, line numbering for coverage) are applied on top of it.
+     */
+    @Parameter(property = "xspec.configurationFile")
+    private File configurationFile;
+
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     private MavenProject project;
 
@@ -167,9 +183,17 @@ public class XSpecTestMojo extends AbstractMojo {
 
         Path work = workDirectory.toPath().toAbsolutePath().normalize();
         XSpecDistribution xspec = unpackXSpec(work.resolve("home"));
-        SaxonEnvironment env = new SaxonEnvironment(xspec, coverage,
-                catalogs == null ? List.of() : catalogs.stream()
-                        .map(f -> project.getBasedir().toPath().resolve(f.toPath()).normalize()).toList());
+        Path basedir = project.getBasedir().toPath();
+        SaxonEnvironment env;
+        try {
+            env = new SaxonEnvironment(xspec, new SaxonEnvironment.Settings(coverage,
+                    catalogs == null ? List.of() : catalogs.stream()
+                            .map(f -> basedir.resolve(f.toPath()).normalize()).toList(),
+                    initializers,
+                    configurationFile == null ? null : basedir.resolve(configurationFile.toPath()).normalize()));
+        } catch (SaxonApiException e) {
+            throw new MojoExecutionException("Cannot set up Saxon: " + e.getMessage(), e);
+        }
 
         boolean timing = measureTime && timestampAvailable(env);
         XSpecRunner runner = new XSpecRunner(env, new XSpecRunner.Options(work.resolve("work"),
