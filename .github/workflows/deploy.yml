@@ -3,8 +3,8 @@ name: Deploy
 # Pushing a tag such as v0.3.0 builds, tests, signs and uploads that version to
 # Maven Central. The tag must match the version in pom.xml.
 #
-# The upload waits in the Central Portal (central.sonatype.com → Deployments)
-# until it is published there by hand; this job fails if Central rejects it.
+# Central publishes the upload as soon as it has validated it; this job fails
+# if Central rejects it. Published releases can never be changed or removed.
 #
 # Repository secrets:
 #   CENTRAL_TOKEN_USERNAME, CENTRAL_TOKEN_PASSWORD  Central Portal user token
