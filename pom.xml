@@ -14,15 +14,22 @@
     Runs XSpec tests for XSLT and Schematron in parallel, keeps results of same-named test files apart,
     and writes JUnit XML test results and Cobertura XML coverage for CI tools.
   </description>
+  <url>https://github.com/hutchkintoot/xspec-runner-maven-plugin</url>
+
+  <scm>
+    <connection>scm:git:https://github.com/hutchkintoot/xspec-runner-maven-plugin.git</connection>
+    <developerConnection>scm:git:git@github.com:hutchkintoot/xspec-runner-maven-plugin.git</developerConnection>
+    <url>https://github.com/hutchkintoot/xspec-runner-maven-plugin</url>
+  </scm>
 
   <distributionManagement>
     <repository>
-      <id>forgejo</id>
-      <url>https://omarchy.tail226b31.ts.net/api/packages/hutchkintoot/maven</url>
+      <id>github</id>
+      <url>https://maven.pkg.github.com/hutchkintoot/xspec-runner-maven-plugin</url>
     </repository>
     <snapshotRepository>
-      <id>forgejo</id>
-      <url>https://omarchy.tail226b31.ts.net/api/packages/hutchkintoot/maven</url>
+      <id>github</id>
+      <url>https://maven.pkg.github.com/hutchkintoot/xspec-runner-maven-plugin</url>
     </snapshotRepository>
   </distributionManagement>
 

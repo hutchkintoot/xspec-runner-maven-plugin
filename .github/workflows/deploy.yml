@@ -1,10 +1,14 @@
 name: Deploy
 
-# Pushing a tag such as v0.2.0 builds, tests and publishes that version to the
-# hutchkintoot Maven registry. The tag must match the version in pom.xml.
+# Pushing a tag such as v0.2.0 builds, tests and publishes that version to
+# GitHub Packages. The tag must match the version in pom.xml.
 on:
   push:
     tags: ['v*']
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
   deploy:
@@ -16,9 +20,9 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          # Writes a settings.xml whose "forgejo" server (the id in
+          # Writes a settings.xml whose "github" server (the id in
           # distributionManagement) reads its credentials from these variables.
-          server-id: forgejo
+          server-id: github
           server-username: MAVEN_DEPLOY_USER
           server-password: MAVEN_DEPLOY_TOKEN
       - name: Check the tag matches the pom version
@@ -32,6 +36,6 @@ jobs:
       - name: Build, test and deploy
         run: ./mvnw -B deploy
         env:
-          # A repo variable, not a secret, so the log does not mask the user name.
-          MAVEN_DEPLOY_USER: ${{ vars.MAVEN_DEPLOY_USER }}
-          MAVEN_DEPLOY_TOKEN: ${{ secrets.MAVEN_DEPLOY_TOKEN }}
+          # The workflow's own token may publish packages to this repository.
+          MAVEN_DEPLOY_USER: ${{ github.actor }}
+          MAVEN_DEPLOY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
