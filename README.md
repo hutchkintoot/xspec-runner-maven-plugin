@@ -26,7 +26,7 @@ Saxon-HE 13.
 <plugin>
   <groupId>io.github.hutchkintoot</groupId>
   <artifactId>xspec-runner-maven-plugin</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <executions>
     <execution>
       <goals>
