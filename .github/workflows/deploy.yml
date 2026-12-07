@@ -32,8 +32,8 @@ jobs:
           # Writes a settings.xml whose "central" server (the publishingServerId
           # in the release profile) reads its credentials from these variables.
           server-id: central
-          server-username: CENTRAL_TOKEN_USERNAME
-          server-password: CENTRAL_TOKEN_PASSWORD
+          server-username-env-var: CENTRAL_TOKEN_USERNAME
+          server-password-env-var: CENTRAL_TOKEN_PASSWORD
 
       - name: Check the tag matches the pom version
         run: |
