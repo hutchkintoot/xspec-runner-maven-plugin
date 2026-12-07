@@ -173,6 +173,13 @@ public class XSpecTestMojo extends AbstractMojo {
             return;
         }
 
+        int maxThreads;
+        try {
+            maxThreads = parseThreads(threads);
+        } catch (IllegalArgumentException e) {
+            throw new MojoExecutionException(e.getMessage(), e);
+        }
+
         Path testDir = testSourceDirectory.toPath().toAbsolutePath().normalize();
         List<XSpecTest> tests;
         try {
@@ -215,7 +222,7 @@ public class XSpecTestMojo extends AbstractMojo {
         XSpecRunner runner = new XSpecRunner(env, new XSpecRunner.Options(work.resolve("work"),
                 reportsDirectory.toPath().toAbsolutePath().normalize(), htmlReports, coverage, timing, hostname()));
 
-        int threadCount = Math.min(parseThreads(threads), tests.size());
+        int threadCount = Math.min(maxThreads, tests.size());
         printHeader(tests.size(), threadCount, env.describe());
         long start = System.nanoTime();
         List<TestResult> results = runAll(runner, tests, threadCount);
@@ -265,6 +272,7 @@ public class XSpecTestMojo extends AbstractMojo {
             }
             return available;
         } catch (Exception e) {
+            getLog().debug("Cannot check for saxon:timestamp(); JUnit test cases get no times", e);
             return false;
         }
     }
@@ -504,13 +512,22 @@ public class XSpecTestMojo extends AbstractMojo {
         return nl < 0 ? s : s.substring(0, nl);
     }
 
-    /** {@code 4} → 4; {@code 1C} → number of cores; {@code 0.5C} → half of them; never less than 1. */
+    /**
+     * {@code 4} → 4; {@code 1C} → number of cores; {@code 0.5C} → half of them; never less than 1.
+     *
+     * @throws IllegalArgumentException if the value is not a number, or the multiple of cores is not a finite
+     *                                  positive number
+     */
     static int parseThreads(String value) {
         String v = value == null ? "1" : value.trim().toUpperCase(Locale.ROOT);
         try {
             if (v.endsWith("C")) {
                 double factor = Double.parseDouble(v.substring(0, v.length() - 1));
-                return Math.max(1, (int) (factor * Runtime.getRuntime().availableProcessors()));
+                if (!Double.isFinite(factor) || factor <= 0) {
+                    throw new NumberFormatException("not a finite positive number");
+                }
+                return (int) Math.max(1, Math.min(Integer.MAX_VALUE,
+                        factor * Runtime.getRuntime().availableProcessors()));
             }
             return Math.max(1, Integer.parseInt(v));
         } catch (NumberFormatException e) {
