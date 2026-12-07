@@ -18,6 +18,10 @@ class XSpecTestMojoTest {
         assertEquals(2 * CORES, XSpecTestMojo.parseThreads("2c"));
         assertEquals(Math.max(1, CORES / 2), XSpecTestMojo.parseThreads("0.5C"));
         assertThrows(IllegalArgumentException.class, () -> XSpecTestMojo.parseThreads("many"));
+        for (String bad : new String[] {"NaNC", "InfinityC", "-InfinityC", "-1C", "0C"}) {
+            assertThrows(IllegalArgumentException.class, () -> XSpecTestMojo.parseThreads(bad), bad);
+        }
+        assertEquals(Integer.MAX_VALUE, XSpecTestMojo.parseThreads("1e300C"));
     }
 
     @Test

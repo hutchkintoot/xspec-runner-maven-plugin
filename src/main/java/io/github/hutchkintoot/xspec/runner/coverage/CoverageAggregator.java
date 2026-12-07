@@ -85,10 +85,23 @@ public final class CoverageAggregator {
             xml.append("<module moduleId=\"").append(i).append("\" uri=\"").append(escape(uri)).append("\"/>");
         }
         xml.append("</trace>");
+        XdmNode trace;
+        try {
+            trace = env.processor().newDocumentBuilder()
+                    .build(new StreamSource(new StringReader(xml.toString()), "urn:x-xspec-runner:empty-trace"));
+        } catch (SaxonApiException e) {
+            warnings.accept("Could not compute coverage of stylesheets that no test reached: " + e.getMessage());
+            return;
+        }
+        // All files in one pass; if one cannot be read, file by file so the others are still reported.
+        try {
+            merge(lineStatuses(trace, uris));
+            return;
+        } catch (Exception e) {
+            // fall through
+        }
         for (int i = 0; i < missing.size(); i++) {
             try {
-                XdmNode trace = env.processor().newDocumentBuilder()
-                        .build(new StreamSource(new StringReader(xml.toString()), "urn:x-xspec-runner:empty-trace"));
                 merge(lineStatuses(trace, List.of(uris.get(i))));
             } catch (Exception e) {
                 warnings.accept("Could not compute coverage of " + missing.get(i) + ": " + e.getMessage());
