@@ -288,7 +288,7 @@ GitHub Actions: point any JUnit reporter (for example `mikepenz/action-junit-rep
 ## Building
 
 ```sh
-mvn verify     # unit tests and the integration tests in src/it (maven-invoker-plugin)
+./mvnw verify  # unit tests and the integration tests in src/it (maven-invoker-plugin)
 ```
 
 ## Releasing
@@ -305,7 +305,7 @@ To check the release build locally without uploading anything, run it on a non-S
 uses your gpg agent):
 
 ```sh
-mvn deploy -P release -DskipUpload
+./mvnw deploy -P release -DskipUpload
 ```
 
 ## Licence
