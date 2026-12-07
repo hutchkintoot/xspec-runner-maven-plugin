@@ -22,8 +22,6 @@ import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XsltCompiler;
 import net.sf.saxon.s9api.XsltExecutable;
 import org.xmlresolver.ResolverFeature;
-import org.xmlresolver.XMLResolver;
-import org.xmlresolver.XMLResolverConfiguration;
 
 /**
  * The Saxon processor shared by all test runs, and XSpec's own stylesheets compiled once.
@@ -131,14 +129,13 @@ public final class SaxonEnvironment {
             processor.setConfigurationProperty(Feature.LINE_NUMBERING, true);
         }
         if (!settings.catalogs().isEmpty()) {
-            XMLResolverConfiguration config = new XMLResolverConfiguration();
             List<String> files = new ArrayList<>();
             for (Path c : settings.catalogs()) {
                 files.add(c.toAbsolutePath().toUri().toString());
             }
-            config.setFeature(ResolverFeature.CATALOG_FILES, files);
-            processor.setConfigurationProperty(Feature.RESOURCE_RESOLVER,
-                    new CatalogResourceResolver(new XMLResolver(config)));
+            CatalogResourceResolver resolver = new CatalogResourceResolver();
+            resolver.setFeature(ResolverFeature.CATALOG_FILES, files);
+            processor.setConfigurationProperty(Feature.RESOURCE_RESOLVER, resolver);
         }
         for (String initializer : settings.initializers()) {
             initialize(initializer.trim());
