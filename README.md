@@ -26,7 +26,7 @@ Saxon-HE 13. Saxon 12 works too, see [Other XSpec or Saxon versions](#other-xspe
 <plugin>
   <groupId>io.github.hutchkintoot</groupId>
   <artifactId>xspec-runner-maven-plugin</artifactId>
-  <version>0.4.0</version>
+  <version>0.5.0</version>
   <executions>
     <execution>
       <goals>
