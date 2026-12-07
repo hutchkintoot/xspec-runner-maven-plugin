@@ -67,7 +67,8 @@ class SaxonEnvironmentTest {
             // only Saxon-HE is on the test classpath: auto falls back to it
             var env = new SaxonEnvironment(null, new SaxonEnvironment.Settings(false, null, null, null, edition, null));
             assertEquals("HE", env.processor().getSaxonEdition());
-            assertTrue(env.describe().startsWith("Saxon-HE 13."), env.describe());
+            // the plugin supports Saxon 12 and 13; CI runs the tests on both
+            assertTrue(env.describe().matches("Saxon-HE 1[23]\\..*"), env.describe());
         }
         assertEquals(SaxonEnvironment.Edition.AUTO, SaxonEnvironment.Edition.parse(null));
         assertEquals(SaxonEnvironment.Edition.AUTO, SaxonEnvironment.Edition.parse("Auto"));

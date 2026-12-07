@@ -18,7 +18,7 @@ What it does differently:
   has no coverage format.
 
 It uses XSpec's own compiler and reporters (the `io.xspec:xspec` distribution from Maven Central) and
-Saxon-HE 13.
+Saxon-HE 13. Saxon 12 works too, see [Other XSpec or Saxon versions](#other-xspec-or-saxon-versions).
 
 ## Usage
 
@@ -211,8 +211,18 @@ XSpec and Saxon are ordinary plugin dependencies, so you can override them:
 </plugin>
 ```
 
-Coverage uses some of Saxon's internal classes, as XSpec's own coverage listener does, so it is tied to
-Saxon 13.
+The plugin supports Saxon 13, its default, and Saxon 12. To use Saxon 12, add it the same way:
+
+```xml
+    <dependency>
+      <groupId>net.sf.saxon</groupId>
+      <artifactId>Saxon-HE</artifactId>
+      <version>12.9</version>
+    </dependency>
+```
+
+CI tests the plugin on Saxon-HE 12.9, the latest 12.x release. Coverage uses some of Saxon's internal classes, as
+XSpec's own coverage listener does, so it may not work on older 12.x releases or on Saxon versions after 13.
 
 ### Saxon-PE and Saxon-EE
 
@@ -248,7 +258,7 @@ To run tests with Saxon-PE or Saxon-EE, add it to the plugin's dependencies from
 - The header of the test output names the edition in use, for example `with Saxon-PE 13.1`.
 - Without `licenseFileLocation`, Saxon looks for `saxon-license.lic` in its usual places, for example the
   folder named by the `SAXON_HOME` environment variable.
-- Use PE or EE 13.x: coverage relies on Saxon 13 internals.
+- Use PE or EE 13.x or 12.x, as for HE. Only HE is tested: coverage relies on Saxon internals.
 
 ## CI examples
 
