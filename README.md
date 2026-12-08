@@ -18,7 +18,8 @@ What it does differently:
   has no coverage format.
 
 It uses XSpec's own compiler and reporters (the `io.xspec:xspec` distribution from Maven Central) and
-Saxon-HE 13. Saxon 12 works too, see [Other XSpec or Saxon versions](#other-xspec-or-saxon-versions).
+Saxon-HE 13. Saxon 12 works too, see [Other XSpec or Saxon versions](#other-xspec-or-saxon-versions). The versions
+each release is tested with are listed under [Tested versions](#tested-versions).
 
 ## Usage
 
@@ -26,7 +27,7 @@ Saxon-HE 13. Saxon 12 works too, see [Other XSpec or Saxon versions](#other-xspe
 <plugin>
   <groupId>io.github.hutchkintoot</groupId>
   <artifactId>xspec-runner-maven-plugin</artifactId>
-  <version>0.5.0</version>
+  <version>0.6.0</version>
   <executions>
     <execution>
       <goals>
@@ -191,6 +192,18 @@ add the library as a plugin dependency and name the class in `initializers`. For
   [Saxon configuration file](https://www.saxonica.com/documentation13/index.html#!configuration/configuration-file).
   The plugin's own settings (catalogs, initializers, line numbering for coverage) are applied on top of it.
 
+### Tested versions
+
+CI runs all the unit and integration tests of each change, and so of each release, with these versions:
+
+| | Tested with |
+|---|---|
+| XSpec | 4.1.2 (the default) |
+| Saxon-HE | 13.1 (the default) and 12.9 |
+| Java | 21 and 17 (Saxon 12.9 on Java 21 only) |
+
+Other versions may work but are not tested. Neither are Saxon-PE and Saxon-EE (see below).
+
 ### Other XSpec or Saxon versions
 
 XSpec and Saxon are ordinary plugin dependencies, so you can override them:
@@ -222,8 +235,8 @@ The plugin supports Saxon 13, its default, and Saxon 12. To use Saxon 12, add it
     </dependency>
 ```
 
-CI tests the plugin on Saxon-HE 12.9, the latest 12.x release. Coverage uses some of Saxon's internal classes, as
-XSpec's own coverage listener does, so it may not work on older 12.x releases or on Saxon versions after 13.
+CI tests the plugin on Saxon-HE 12.9. Coverage uses some of Saxon's internal classes, as XSpec's own coverage
+listener does, so it may not work on older 12.x releases or on Saxon versions after 13.
 
 ### Saxon-PE and Saxon-EE
 
