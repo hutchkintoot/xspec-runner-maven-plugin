@@ -34,6 +34,7 @@ public final class SaxonEnvironment {
     /** XSpec's tool stylesheets, relative to the distribution's home. */
     public enum Tool {
         COMPILE_XSLT_TESTS("src/compiler/compile-xslt-tests.xsl"),
+        COMPILE_XQUERY_TESTS("src/compiler/compile-xquery-tests.xsl"),
         FORMAT_REPORT("src/reporter/format-xspec-report.xsl"),
         COVERAGE_REPORT("src/reporter/coverage-report.xsl"),
         SCHEMATRON_QUERY_BINDING("src/schematron/get-query-binding.xsl"),

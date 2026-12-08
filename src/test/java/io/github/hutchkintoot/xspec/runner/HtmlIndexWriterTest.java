@@ -38,7 +38,7 @@ class HtmlIndexWriterTest {
                 new TestResult(test("my dir/a&b.xspec"), 2, 0, 0, 1, 0.2, null, "", null, null, false),
                 new TestResult(test("orders/v2/transform.xspec"), 3, 1, 0, 0, 0.3, null, "",
                         dir.resolve("trace.xml"), null, false),
-                TestResult.unsupported(test("query.xspec"), "XQuery XSpec tests are not supported"),
+                TestResult.unsupported(test("pipeline.xspec"), "XProc XSpec tests are not supported"),
                 TestResult.skippedAfterFailure(test("z.xspec"), "Not run: fail-fast"));
 
         Path index = HtmlIndexWriter.write(html, dir, results, new CoberturaWriter.Summary(10, 7), 1.5);
@@ -50,7 +50,7 @@ class HtmlIndexWriterTest {
         assertTrue(s.contains("<a href=\"my%20dir/a&amp;b.html\">my dir/a&amp;b.xspec</a>"), s);
         assertFalse(s.contains("href=\"broken.html\""), "no link to a stale report: " + s);
         assertTrue(s.contains("Static error &lt;here&gt;"), s);
-        assertTrue(s.contains("XQuery XSpec tests are not supported"), s);
+        assertTrue(s.contains("XProc XSpec tests are not supported"), s);
         assertTrue(s.contains("2 of 5 XSpec files failed"), s);
         assertTrue(s.contains("70.0 % (7 of 10)"), s);
         assertTrue(s.contains("<tr class=\"notrun\">"), s);

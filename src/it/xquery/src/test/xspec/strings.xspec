@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec" xmlns:str="urn:it:strings"
+               query="urn:it:strings" query-at="http://example.invalid/lib/strings.xqm">
+  <x:scenario label="shout">
+    <x:call function="str:shout">
+      <x:param select="'hi'"/>
+    </x:call>
+    <x:expect label="upper-cases and adds a bang" select="'HI!'"/>
+  </x:scenario>
+</x:description>

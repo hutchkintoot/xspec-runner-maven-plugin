@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec" xmlns:calc="urn:it:calc"
+               query="urn:it:calc" query-at="../../main/xquery/calc.xqm">
+  <x:scenario label="add">
+    <x:call function="calc:add">
+      <x:param select="1"/>
+      <x:param select="2"/>
+    </x:call>
+    <x:expect label="is the sum" select="3"/>
+    <x:expect label="is wrong on purpose" select="4"/>
+  </x:scenario>
+  <x:scenario label="double">
+    <x:call function="calc:double">
+      <x:param select="21"/>
+    </x:call>
+    <x:expect label="doubles" select="42"/>
+  </x:scenario>
+  <x:scenario label="later" pending="not written yet">
+    <x:call function="calc:add">
+      <x:param select="0"/>
+      <x:param select="0"/>
+    </x:call>
+    <x:expect label="is zero" select="0"/>
+  </x:scenario>
+</x:description>

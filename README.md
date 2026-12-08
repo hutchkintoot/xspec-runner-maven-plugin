@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/hutchkintoot/xspec-runner-maven-plugin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hutchkintoot/xspec-runner-maven-plugin/actions/workflows/ci.yml)
 
-Runs [XSpec](https://github.com/xspec/xspec) tests for **XSLT** and **Schematron** from Maven.
+Runs [XSpec](https://github.com/xspec/xspec) tests for **XSLT**, **Schematron** and **XQuery** from Maven.
 
 What it does differently:
 
@@ -95,7 +95,8 @@ For `orders/v2/transform.xspec`:
 - Pending scenarios and expectations are written as `<skipped>`.
 - An XSpec file that cannot be compiled or run (for example, a syntax error in the stylesheet) becomes one
   `testcase` with an `<error>` holding the compiler messages. The remaining files still run.
-- XQuery XSpec files, and Schematron files with an XQuery query binding, are reported as skipped.
+- XProc XSpec files, and Schematron files with an XQuery query binding, are reported as skipped.
+- For XQuery tests, the output of `fn:trace` goes into `system-out`, as `xsl:message` output does for XSLT.
 - Scenario times come from XSpec's `measure-time` option. With Saxon-HE the plugin supplies the
   `saxon:timestamp()` function it needs.
 
@@ -291,9 +292,8 @@ GitHub Actions: point any JUnit reporter (for example `mikepenz/action-junit-rep
 
 ## Not supported
 
-- XQuery XSpec tests, and Schematron with an XQuery binding (XQS). Both are reported as skipped.
-- XProc XSpec tests.
-- Coverage for Schematron. XSpec measures coverage only for XSLT.
+- XProc XSpec tests, and Schematron with an XQuery binding (XQS). Both are reported as skipped.
+- Coverage for Schematron and XQuery. XSpec measures coverage only for XSLT.
 
 ## Building
 
