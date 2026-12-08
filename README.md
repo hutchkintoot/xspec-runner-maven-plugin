@@ -24,6 +24,13 @@ each release is tested with are listed under [Tested versions](#tested-versions)
 ## Usage
 
 ```xml
+<properties>
+  <xspec.threads>1C</xspec.threads>
+  <xspec.coverage>true</xspec.coverage>
+</properties>
+```
+
+```xml
 <plugin>
   <groupId>io.github.hutchkintoot</groupId>
   <artifactId>xspec-runner-maven-plugin</artifactId>
@@ -35,12 +42,11 @@ each release is tested with are listed under [Tested versions](#tested-versions)
       </goals>
     </execution>
   </executions>
-  <configuration>
-    <threads>1C</threads>
-    <coverage>true</coverage>
-  </configuration>
 </plugin>
 ```
+
+Defaults set as properties, as above, can still be overridden on the command line (`-Dxspec.coverage=false`).
+Values set in the plugin's `<configuration>` cannot.
 
 The plugin is on Maven Central from 0.3.0, so no extra repository or login is needed. Version 0.2.0 is
 only on GitHub Packages (`https://maven.pkg.github.com/hutchkintoot/xspec-runner-maven-plugin`), which needs a
@@ -144,7 +150,10 @@ goal without configuring the plugin in a pom (`mvn io.github.hutchkintoot:xspec-
   `coverageExcludes`, `catalogs`) take comma-separated values, for example
   `-Dxspec.excludes='slow/**,wip/**'`.
 - **Relative paths** are resolved against the project folder.
-- **A pom `<configuration>` value wins** over the property.
+- **A pom `<configuration>` value wins** over the property: with `<coverage>true</coverage>` in the pom,
+  `-Dxspec.coverage=false` has no effect. To set a default that the command line can still override, set
+  the property in the pom instead (`<properties><xspec.coverage>true</xspec.coverage></properties>`) and
+  leave the parameter out of `<configuration>`.
 
 The build fails after every file has run and every report has been written, so CI always gets complete
 reports.
