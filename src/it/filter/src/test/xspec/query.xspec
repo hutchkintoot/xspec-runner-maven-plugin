@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec" query="urn:q" query-at="q.xqm">
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec" xmlns:q="urn:q" query="urn:q" query-at="q.xqm">
   <x:scenario label="q"><x:call function="q:f"/><x:expect label="x" select="1"/></x:scenario>
 </x:description>

@@ -17,6 +17,7 @@ import javax.xml.transform.stream.StreamSource;
 import io.github.hutchkintoot.xspec.runner.SaxonEnvironment.Tool;
 import io.github.hutchkintoot.xspec.runner.coverage.CoverageTraceListener;
 import net.sf.saxon.event.StreamWriterToReceiver;
+import net.sf.saxon.lib.Logger;
 import net.sf.saxon.s9api.Message;
 import net.sf.saxon.s9api.QName;
 import net.sf.saxon.s9api.SaxonApiException;
@@ -26,6 +27,9 @@ import net.sf.saxon.s9api.XdmDestination;
 import net.sf.saxon.s9api.XdmNode;
 import net.sf.saxon.s9api.XdmNodeKind;
 import net.sf.saxon.s9api.XdmValue;
+import net.sf.saxon.s9api.XQueryCompiler;
+import net.sf.saxon.s9api.XQueryEvaluator;
+import net.sf.saxon.s9api.XQueryExecutable;
 import net.sf.saxon.s9api.XmlProcessingError;
 import net.sf.saxon.s9api.Xslt30Transformer;
 import net.sf.saxon.s9api.XsltCompiler;
@@ -43,6 +47,9 @@ import net.sf.saxon.trans.XPathException;
  *   [Schematron only]  get-query-binding.xsl, schut-to-xslt.xsl, schut-to-xspec.xsl
  *   compile-xslt-tests.xsl   XSpec file          → work/&lt;path&gt;/&lt;name&gt;-compiled.xsl
  *   run x:main               compiled stylesheet → work/&lt;path&gt;/&lt;name&gt;-result.xml  (+ -coverage.xml)
+ *   [XQuery instead]
+ *   compile-xquery-tests.xsl XSpec file          → work/&lt;path&gt;/&lt;name&gt;-compiled.xq
+ *   run the main module      compiled query      → work/&lt;path&gt;/&lt;name&gt;-result.xml
  *   junit-report.xsl         report              → reports/junit/TEST-&lt;id&gt;.xml
  *   format-xspec-report.xsl  report              → reports/html/&lt;path&gt;/&lt;name&gt;.html
  * </pre>
@@ -64,7 +71,7 @@ public final class XSpecRunner {
             String hostname) {
     }
 
-    private enum Kind { XSLT, SCHEMATRON, XQUERY, UNKNOWN }
+    private enum Kind { XSLT, SCHEMATRON, XQUERY, XPROC, UNKNOWN }
 
     private final SaxonEnvironment env;
     private final Options options;
@@ -98,58 +105,32 @@ public final class XSpecRunner {
 
             XdmNode description = documentElement(env.processor().newDocumentBuilder().build(test.file().toFile()));
             Kind kind = kindOf(description);
-            if (kind == Kind.XQUERY) {
-                return unsupported(test, "XQuery XSpec tests are not supported", timestamp);
+            if (kind == Kind.XPROC) {
+                return unsupported(test, "XProc XSpec tests are not supported", timestamp);
             }
             if (kind == Kind.UNKNOWN) {
-                return unsupported(test, "Not an XSpec file for XSLT or Schematron (no x:description/@stylesheet "
-                        + "or @schematron)", timestamp);
+                return unsupported(test, "Not an XSpec file for XSLT, Schematron or XQuery (no "
+                        + "x:description/@stylesheet, @schematron or @query)", timestamp);
             }
-
-            Path xspecToCompile = test.file();
-            if (kind == Kind.SCHEMATRON) {
-                String binding = queryBinding(description, messages);
-                if (binding.toLowerCase().contains("xquery")) {
-                    return unsupported(test, "Schematron with query binding '" + binding.trim()
-                            + "' runs through XQuery (XQS), which is not supported", timestamp);
-                }
-                xspecToCompile = preprocessSchematron(test, work, name, messages);
-            }
-
-            // Compile the XSpec file into a stylesheet.
-            Path compiled = work.resolve(name + "-compiled.xsl");
-            Xslt30Transformer compiler = env.tool(Tool.COMPILE_XSLT_TESTS).load30();
-            compiler.setMessageHandler(m -> append(messages, m));
-            if (options.measureTime()) {
-                compiler.setStylesheetParameters(Map.of(new QName("measure-time"), new XdmAtomicValue(true)));
-            }
-            compiler.transform(new StreamSource(xspecToCompile.toFile()), serializer(compiled));
-
-            // Compile and run the generated stylesheet.
-            boolean coverage = options.coverage() && kind == Kind.XSLT;
-            XsltCompiler xsltCompiler = env.newCompiler();
-            xsltCompiler.setCompileWithTracing(coverage);
-            xsltCompiler.setErrorReporter(e -> {
-                append(messages, e);
-                if (!e.isWarning()) {
-                    append(compileErrors, e);
-                }
-            });
-            XsltExecutable executable = xsltCompiler.compile(new StreamSource(compiled.toFile()));
 
             Path resultFile = work.resolve(name + "-result.xml");
+            boolean coverage = options.coverage() && kind == Kind.XSLT;
             Path traceFile = coverage ? work.resolve(name + "-coverage.xml") : null;
-            Xslt30Transformer runner = executable.load30();
-            runner.setMessageHandler(m -> append(messages, m));
-            runner.setBaseOutputURI(resultFile.toUri().toString());
-            if (coverage) {
-                runner.setTraceListener(new CoverageTraceListener(env.processor(), traceFile, test.file(),
-                        env.xspec().srcDir(), List.of(work)));
+            XdmNode report;
+            if (kind == Kind.XQUERY) {
+                report = runXQuery(test.file(), work, name, resultFile, messages, compileErrors);
+            } else {
+                Path xspecToCompile = test.file();
+                if (kind == Kind.SCHEMATRON) {
+                    String binding = queryBinding(description, messages);
+                    if (binding.toLowerCase().contains("xquery")) {
+                        return unsupported(test, "Schematron with query binding '" + binding.trim()
+                                + "' runs through XQuery (XQS), which is not supported", timestamp);
+                    }
+                    xspecToCompile = preprocessSchematron(test, work, name, messages);
+                }
+                report = runXslt(test, xspecToCompile, work, name, resultFile, traceFile, messages, compileErrors);
             }
-            XdmDestination reportDestination = new XdmDestination();
-            reportDestination.setBaseURI(resultFile.toUri());
-            runner.callTemplate(MAIN, reportDestination);
-            XdmNode report = reportDestination.getXdmNode();
             env.processor().writeXdmValue(report, serializer(resultFile));
 
             double seconds = seconds(start);
@@ -179,6 +160,76 @@ public final class XSpecRunner {
             }
             return new TestResult(test, 1, 0, 1, 0, seconds(start), error, messages.toString(), null, null, false,
                     e);
+        }
+    }
+
+    /** Compiles the XSpec file into a stylesheet and runs it; returns XSpec's report. */
+    private XdmNode runXslt(XSpecTest test, Path xspecToCompile, Path work, String name, Path resultFile,
+            Path traceFile, StringBuilder messages, StringBuilder compileErrors) throws SaxonApiException {
+        Path compiled = work.resolve(name + "-compiled.xsl");
+        compileTests(Tool.COMPILE_XSLT_TESTS, xspecToCompile, compiled, messages);
+
+        boolean coverage = traceFile != null;
+        XsltCompiler xsltCompiler = env.newCompiler();
+        xsltCompiler.setCompileWithTracing(coverage);
+        xsltCompiler.setErrorReporter(e -> reportCompileError(e, messages, compileErrors));
+        XsltExecutable executable = xsltCompiler.compile(new StreamSource(compiled.toFile()));
+
+        Xslt30Transformer runner = executable.load30();
+        runner.setMessageHandler(m -> append(messages, m));
+        runner.setBaseOutputURI(resultFile.toUri().toString());
+        if (coverage) {
+            runner.setTraceListener(new CoverageTraceListener(env.processor(), traceFile, test.file(),
+                    env.xspec().srcDir(), List.of(work)));
+        }
+        XdmDestination reportDestination = new XdmDestination();
+        reportDestination.setBaseURI(resultFile.toUri());
+        runner.callTemplate(MAIN, reportDestination);
+        return reportDestination.getXdmNode();
+    }
+
+    /**
+     * Compiles the XSpec file into an XQuery main module and runs it; returns XSpec's report. {@code fn:trace}
+     * output goes to the messages, as {@code xsl:message} output does for XSLT.
+     */
+    private XdmNode runXQuery(Path xspec, Path work, String name, Path resultFile, StringBuilder messages,
+            StringBuilder compileErrors) throws SaxonApiException, IOException {
+        Path compiled = work.resolve(name + "-compiled.xq");
+        compileTests(Tool.COMPILE_XQUERY_TESTS, xspec, compiled, messages);
+
+        XQueryCompiler queryCompiler = env.processor().newXQueryCompiler();
+        queryCompiler.setErrorReporter(e -> reportCompileError(e, messages, compileErrors));
+        XQueryExecutable executable = queryCompiler.compile(compiled.toFile());
+
+        XQueryEvaluator evaluator = executable.load();
+        evaluator.setTraceFunctionDestination(new Logger() {
+            @Override
+            public void println(String message, int severity) {
+                messages.append(message).append('\n');
+            }
+        });
+        XdmDestination reportDestination = new XdmDestination();
+        reportDestination.setBaseURI(resultFile.toUri());
+        evaluator.run(reportDestination);
+        return reportDestination.getXdmNode();
+    }
+
+    /** Runs one of XSpec's compilers ({@code compile-*-tests.xsl}) on an XSpec file. */
+    private void compileTests(Tool compilerTool, Path xspec, Path compiled, StringBuilder messages)
+            throws SaxonApiException {
+        Xslt30Transformer compiler = env.tool(compilerTool).load30();
+        compiler.setMessageHandler(m -> append(messages, m));
+        if (options.measureTime()) {
+            compiler.setStylesheetParameters(Map.of(new QName("measure-time"), new XdmAtomicValue(true)));
+        }
+        compiler.transform(new StreamSource(xspec.toFile()), serializer(compiled));
+    }
+
+    private static void reportCompileError(XmlProcessingError e, StringBuilder messages,
+            StringBuilder compileErrors) {
+        append(messages, e);
+        if (!e.isWarning()) {
+            append(compileErrors, e);
         }
     }
 
@@ -214,6 +265,9 @@ public final class XSpecRunner {
         }
         if (description.attribute("query") != null || description.attribute("query-at") != null) {
             return Kind.XQUERY;
+        }
+        if (description.attribute("xproc") != null) {
+            return Kind.XPROC;
         }
         return Kind.UNKNOWN;
     }

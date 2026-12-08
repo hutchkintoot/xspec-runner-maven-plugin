@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:description xmlns:x="http://www.jenitennison.com/xslt/xspec" xmlns:broken="urn:it:broken"
+               query="urn:it:broken" query-at="../../main/xquery/broken.xqm">
+  <x:scenario label="f">
+    <x:call function="broken:f"/>
+    <x:expect label="is one" select="1"/>
+  </x:scenario>
+</x:description>
