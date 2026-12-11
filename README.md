@@ -216,15 +216,20 @@ add the library as a plugin dependency and name the class in `initializers`. For
 
 ### Tested versions
 
-CI runs all the unit and integration tests of each change, and so of each release, with these versions:
+CI runs all the unit and integration tests of each change, and so of each release. Each release was tested
+with these versions; the first XSpec and Saxon-HE version listed is the plugin's default:
 
-| | Tested with |
-|---|---|
-| XSpec | 4.1.2 (the default) |
-| Saxon-HE | 13.1 (the default) and 12.9 |
-| Java | 21 and 17 (Saxon 12.9 on Java 21 only) |
+| Plugin | XSpec | Saxon-HE | Java |
+|---|---|---|---|
+| 0.5.0 – 0.8.0 | 4.1.2 | 13.1 and 12.9 | 21 and 17 (Saxon 12.9 on Java 21 only) |
+| 0.4.0 | 4.1.2 | 13.1 | 21 and 17 |
+| 0.3.0 | 4.1.2 | 13.1 | 21 |
 
 Other versions may work but are not tested. Neither are Saxon-PE and Saxon-EE (see below).
+
+Only the latest release gets bug fixes. From 1.0, a new major version starts when a new XSpec or Saxon
+version needs a change that breaks the previous one, and the previous major version still gets bug fixes in
+patch releases (for example 1.0.1 alongside 2.0.0).
 
 ### Other XSpec or Saxon versions
 
