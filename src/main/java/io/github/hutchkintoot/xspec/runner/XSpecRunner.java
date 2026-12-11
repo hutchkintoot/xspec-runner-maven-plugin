@@ -66,9 +66,12 @@ public final class XSpecRunner {
      * @param coverage    collect coverage for XSLT tests
      * @param measureTime ask XSpec to record scenario start and end times (used for JUnit times)
      * @param hostname    written into the JUnit suites, may be {@code null}
+     * @param coverageStylesheets the URIs of the stylesheets in the coverage scope: an HTML coverage report shows
+     *                    the tested stylesheet and those of these it reaches; {@code null} to show every
+     *                    stylesheet it reaches, as XSpec does
      */
     public record Options(Path workDir, Path reportsDir, boolean htmlReports, boolean coverage, boolean measureTime,
-            String hostname) {
+            String hostname, List<String> coverageStylesheets) {
     }
 
     private enum Kind { XSLT, SCHEMATRON, XQUERY, XPROC, UNKNOWN }
@@ -338,9 +341,16 @@ public final class XSpecRunner {
         try {
             Path file = htmlFile(test, "-coverage");
             Files.createDirectories(file.getParent());
-            Xslt30Transformer t = env.tool(Tool.COVERAGE_REPORT).load30();
+            List<String> scope = options.coverageStylesheets();
+            Xslt30Transformer t = env.tool(scope == null ? Tool.COVERAGE_REPORT : Tool.COVERAGE_REPORT_IN_SCOPE)
+                    .load30();
             t.setMessageHandler(m -> append(messages, m));
-            t.setStylesheetParameters(Map.of(new QName("inline-css"), new XdmAtomicValue("true")));
+            Map<QName, XdmValue> params = new HashMap<>();
+            params.put(new QName("inline-css"), new XdmAtomicValue("true"));
+            if (scope != null) {
+                params.put(new QName("scope-uris"), new XdmValue(scope.stream().map(XdmAtomicValue::new).toList()));
+            }
+            t.setStylesheetParameters(params);
             XdmNode trace = env.processor().newDocumentBuilder().build(traceFile.toFile());
             t.setGlobalContextItem(trace);
             t.applyTemplates(trace, t.newSerializer(file.toFile()));

@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -33,6 +36,9 @@ import net.sf.saxon.s9api.streams.Steps;
  * Each run's trace is reduced to line statuses with XSpec's own rules ({@code coverage-lines.xsl}); a line's hit
  * count is the number of runs that hit it. Stylesheets in the coverage source folders that no run reached are
  * added with every countable line missed.
+ * <p>
+ * {@link #addTrace} may be called from several threads at once, so each run's trace can be added as soon as the
+ * run ends; the counts do not depend on the order.
  */
 public final class CoverageAggregator {
 
@@ -52,7 +58,7 @@ public final class CoverageAggregator {
         this.warnings = warnings;
     }
 
-    /** Adds one run's trace. Not thread-safe: call after the runs have finished. */
+    /** Adds one run's trace. Thread-safe. */
     public void addTrace(Path traceFile) {
         try {
             XdmNode trace = env.processor().newDocumentBuilder().build(traceFile.toFile());
@@ -63,13 +69,18 @@ public final class CoverageAggregator {
     }
 
     /**
-     * Adds the stylesheets among {@code candidates} that no trace reported, with all countable lines missed.
+     * Adds the stylesheets among {@code candidates} that no trace reported, with all countable lines missed. Call
+     * after every trace has been added. Each stylesheet is a task of its own on {@code executor}.
      */
-    public void addUncovered(Collection<Path> candidates) {
+    public void addUncovered(Collection<Path> candidates, Executor executor) {
         List<Path> missing = new ArrayList<>();
         for (Path p : candidates) {
             Path file = p.toAbsolutePath().normalize();
-            if (!lines.containsKey(file) && inScope.test(file)) {
+            boolean reported;
+            synchronized (lines) {
+                reported = lines.containsKey(file);
+            }
+            if (!reported && inScope.test(file)) {
                 missing.add(file);
             }
         }
@@ -93,25 +104,35 @@ public final class CoverageAggregator {
             warnings.accept("Could not compute coverage of stylesheets that no test reached: " + e.getMessage());
             return;
         }
-        // All files in one pass; if one cannot be read, file by file so the others are still reported.
-        try {
-            merge(lineStatuses(trace, uris));
-            return;
-        } catch (Exception e) {
-            // fall through
+        // File by file, so that one that cannot be read does not stop the others being reported.
+        List<CompletableFuture<XdmNode>> results = new ArrayList<>();
+        for (String uri : uris) {
+            results.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    return lineStatuses(trace, List.of(uri));
+                } catch (SaxonApiException e) {
+                    throw new CompletionException(e);
+                }
+            }, executor));
         }
         for (int i = 0; i < missing.size(); i++) {
             try {
-                merge(lineStatuses(trace, List.of(uris.get(i))));
-            } catch (Exception e) {
-                warnings.accept("Could not compute coverage of " + missing.get(i) + ": " + e.getMessage());
-                lines.putIfAbsent(missing.get(i), new TreeMap<>());
+                merge(results.get(i).join());
+            } catch (RuntimeException e) {
+                Throwable cause = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
+                warnings.accept("Could not compute coverage of " + missing.get(i) + ": " + cause.getMessage());
+                synchronized (lines) {
+                    lines.putIfAbsent(missing.get(i), new TreeMap<>());
+                }
             }
         }
     }
 
+    /** Stylesheet → line number → hits. Call after the traces and uncovered stylesheets have been added. */
     public Map<Path, SortedMap<Integer, Integer>> lines() {
-        return lines;
+        synchronized (lines) {
+            return lines;
+        }
     }
 
     private XdmNode lineStatuses(XdmNode trace, List<String> stylesheetUris) throws SaxonApiException {
@@ -138,15 +159,17 @@ public final class CoverageAggregator {
             if (!inScope.test(file)) {
                 return;
             }
-            SortedMap<Integer, Integer> fileLines = lines.computeIfAbsent(file, f -> new TreeMap<>());
-            module.select(Steps.child("line")).forEach(line -> {
-                int number = Integer.parseInt(line.attribute("number"));
-                if (number <= 0) {
-                    return;
-                }
-                int hit = "hit".equals(line.attribute("status")) ? 1 : 0;
-                fileLines.merge(number, hit, Integer::sum);
-            });
+            synchronized (lines) {
+                SortedMap<Integer, Integer> fileLines = lines.computeIfAbsent(file, f -> new TreeMap<>());
+                module.select(Steps.child("line")).forEach(line -> {
+                    int number = Integer.parseInt(line.attribute("number"));
+                    if (number <= 0) {
+                        return;
+                    }
+                    int hit = "hit".equals(line.attribute("status")) ? 1 : 0;
+                    fileLines.merge(number, hit, Integer::sum);
+                });
+            }
         });
     }
 
