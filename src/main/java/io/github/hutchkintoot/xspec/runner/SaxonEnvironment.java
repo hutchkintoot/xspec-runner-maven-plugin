@@ -42,7 +42,8 @@ public final class SaxonEnvironment {
         SCHEMATRON_TO_XSPEC("src/schematron/schut-to-xspec.xsl"),
         /** The plugin's own stylesheets: given a system id in the distribution so their includes resolve. */
         JUNIT_REPORT("runner/junit-report.xsl"),
-        COVERAGE_LINES("runner/coverage-lines.xsl");
+        COVERAGE_LINES("runner/coverage-lines.xsl"),
+        COVERAGE_REPORT_IN_SCOPE("runner/coverage-report-in-scope.xsl");
 
         final String path;
 

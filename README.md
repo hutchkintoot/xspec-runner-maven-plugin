@@ -8,7 +8,8 @@ What it does differently:
 
 - **Parallel runs.** XSpec files run on a thread pool inside the Maven JVM (`threads`, default one per CPU core).
   Each run gets its own Saxon transformer, coverage listener and message buffer, so runs never share state.
-  Each file's log output is printed in one piece when it finishes.
+  Each file's log output is printed in one piece when it finishes. The slowest files start first, so a long
+  file does not start last and keep the build waiting (see [Run order](#run-order)).
 - **Same file names in different folders.** Every test gets an id from its path
   (`orders/v2/transform.xspec` → `orders.v2.transform`). The id names its JUnit file, its suite and its class
   name. Intermediate files and HTML reports are stored in folders that mirror the test tree, so nothing is
@@ -73,11 +74,12 @@ Everything goes under `target/xspec-reports/` (`reportsDirectory`):
 | `junit/TEST-<id>.xml` | JUnit XML for each XSpec file |
 | `html/index.html` | Overview of the run: one row per XSpec file with its status, counts and time, linking to its HTML report and HTML coverage report (`htmlReports`) |
 | `html/<path>/<name>.html` | XSpec's HTML report (`htmlReports`) |
-| `html/<path>/<name>-coverage.html` | XSpec's HTML coverage report (`coverage` and `htmlReports`) |
+| `html/<path>/<name>-coverage.html` | XSpec's HTML coverage report, for the tested stylesheet and the stylesheets in the coverage scope (`coverage` and `htmlReports`) |
 | `coverage/cobertura.xml` | Cobertura line coverage for all files (`coverage`) |
 
 Intermediate files (the compiled tests, raw XSpec reports and coverage traces) go to
-`target/xspec/work/<path>/<name>/`. XSpec itself is unpacked to `target/xspec/home/`.
+`target/xspec/work/<path>/<name>/`. XSpec itself is unpacked to `target/xspec/home/`. How long each file took
+is kept in `target/xspec/timings.properties` for the [run order](#run-order) of the next build.
 
 ### JUnit XML
 
@@ -116,6 +118,10 @@ For `orders/v2/transform.xspec`:
   which GitLab and Codecov need to place coverage on the right lines. Folders become packages, and stylesheets
   become classes.
 - Stylesheets in `coverageSourceDirectories` that no test reaches are reported with 0 % coverage.
+- XSpec's per-file HTML coverage reports show the same stylesheets as the Cobertura report: the tested
+  stylesheet and the modules it uses that are in the coverage scope (`coverageSourceDirectories`,
+  `coverageIncludes` and `coverageExcludes`). Libraries and other stylesheets outside the scope are left out of
+  both. XSpec's own report would show every module the tested stylesheet uses.
 - XSpec does not measure branches, so every branch count is 0.
 
 ## Configuration
@@ -157,6 +163,13 @@ goal without configuring the plugin in a pom (`mvn io.github.hutchkintoot:xspec-
 
 The build fails after every file has run and every report has been written, so CI always gets complete
 reports.
+
+### Run order
+
+XSpec files start slowest first, so that a long file does not start last and keep the build waiting while the
+other threads have nothing left to do. A file's time is how long it took in the previous build, kept in
+`target/xspec/timings.properties`. Files without a time (new files, or every file after `mvn clean`) start
+before the others, in the order they are found. The order changes only when files start; reports are the same.
 
 ### Fail fast
 

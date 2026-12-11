@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CompletionService;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
@@ -218,20 +219,56 @@ public class XSpecTestMojo extends AbstractMojo {
             throw new MojoExecutionException("Cannot set up Saxon: " + e.getMessage(), e);
         }
 
+        Path absoluteBasedir = basedir.toAbsolutePath().normalize();
+        List<Path> coverageDirs = (coverageSourceDirectories == null || coverageSourceDirectories.isEmpty())
+                ? List.of(absoluteBasedir.resolve("src/main"))
+                : coverageSourceDirectories.stream().map(f -> absoluteBasedir.resolve(f.toPath()).normalize())
+                        .toList();
+        Predicate<Path> coverageScope = coverageScope(coverageDirs, xspec.home(), work);
+        List<Path> coverageStylesheets = List.of();
+        if (coverage) {
+            try {
+                coverageStylesheets = CoverageAggregator.listStylesheets(coverageDirs, coverageScope);
+            } catch (IOException e) {
+                throw new MojoExecutionException("Cannot list the stylesheets in " + coverageDirs, e);
+            }
+        }
+
         boolean timing = measureTime && timestampAvailable(env);
         XSpecRunner runner = new XSpecRunner(env, new XSpecRunner.Options(work.resolve("work"),
-                reportsDirectory.toPath().toAbsolutePath().normalize(), htmlReports, coverage, timing, hostname()));
+                reportsDirectory.toPath().toAbsolutePath().normalize(), htmlReports, coverage, timing, hostname(),
+                coverageStylesheets.stream().map(p -> p.toUri().toString()).toList()));
+        CoverageAggregator aggregator = coverage
+                ? new CoverageAggregator(env, coverageScope, msg -> getLog().warn(msg))
+                : null;
 
+        Path timingsFile = work.resolve(TIMINGS_FILE);
+        Map<String, Double> timings = RunOrder.load(timingsFile);
         int threadCount = Math.min(maxThreads, tests.size());
         printHeader(tests.size(), threadCount, env.describe());
-        long start = System.nanoTime();
-        List<TestResult> results = runAll(runner, tests, threadCount);
-        double wallSeconds = (System.nanoTime() - start) / 1e9;
+        ExecutorService pool = newPool(threadCount);
+        try {
+            long start = System.nanoTime();
+            List<TestResult> results = runAll(runner, aggregator, RunOrder.order(tests, timings), pool);
+            double wallSeconds = (System.nanoTime() - start) / 1e9;
+            try {
+                RunOrder.save(timingsFile, timings, results);
+            } catch (IOException e) {
+                getLog().debug("Cannot write " + timingsFile + ": " + e.getMessage());
+            }
 
-        CoberturaWriter.Summary coverageSummary = coverage ? writeCoverage(env, results) : null;
-        Path index = htmlReports ? writeIndex(results, coverageSummary, wallSeconds) : null;
-        summarise(runner, results, coverageSummary, wallSeconds, index);
+            CoberturaWriter.Summary coverageSummary = aggregator != null
+                    ? writeCoverage(aggregator, coverageStylesheets, pool)
+                    : null;
+            Path index = htmlReports ? writeIndex(results, coverageSummary, wallSeconds) : null;
+            summarise(runner, results, coverageSummary, wallSeconds, index);
+        } finally {
+            pool.shutdownNow();
+        }
     }
+
+    /** In the work folder: how long each file took, so that the next run starts the slowest first. */
+    static final String TIMINGS_FILE = "timings.properties";
 
     /** Writes {@code html/index.html}; a failure here is logged and does not change the build result. */
     private Path writeIndex(List<TestResult> results, CoberturaWriter.Summary coverageSummary, double wallSeconds) {
@@ -277,9 +314,8 @@ public class XSpecTestMojo extends AbstractMojo {
         }
     }
 
-    private List<TestResult> runAll(XSpecRunner runner, List<XSpecTest> tests, int threadCount)
-            throws MojoExecutionException {
-        ExecutorService pool = Executors.newFixedThreadPool(threadCount, new java.util.concurrent.ThreadFactory() {
+    private static ExecutorService newPool(int threadCount) {
+        return Executors.newFixedThreadPool(threadCount, new java.util.concurrent.ThreadFactory() {
             private final AtomicInteger n = new AtomicInteger();
 
             @Override
@@ -289,6 +325,14 @@ public class XSpecTestMojo extends AbstractMojo {
                 return t;
             }
         });
+    }
+
+    /**
+     * Runs {@code tests} on {@code pool}, starting them in the given order. A run's coverage trace is added to
+     * {@code aggregator} (if not {@code null}) on the run's own thread as soon as the run ends.
+     */
+    private List<TestResult> runAll(XSpecRunner runner, CoverageAggregator aggregator, List<XSpecTest> tests,
+            ExecutorService pool) throws MojoExecutionException {
         CompletionService<TestResult> completion = new ExecutorCompletionService<>(pool);
         AtomicReference<XSpecTest> firstFailure = new AtomicReference<>();
         try {
@@ -299,6 +343,9 @@ public class XSpecTestMojo extends AbstractMojo {
                         return runner.skipAfterFailure(t, "Not run: fail-fast after a failure in " + failed);
                     }
                     TestResult result = runner.run(t);
+                    if (aggregator != null && result.coverageTrace() != null) {
+                        aggregator.addTrace(result.coverageTrace());
+                    }
                     if (failFast && !result.successful()) {
                         firstFailure.compareAndSet(null, t);
                     }
@@ -324,8 +371,6 @@ public class XSpecTestMojo extends AbstractMojo {
             throw new MojoExecutionException("Interrupted while running XSpec tests", e);
         } catch (ExecutionException e) {
             throw new MojoExecutionException("XSpec run failed", e.getCause());
-        } finally {
-            pool.shutdownNow();
         }
     }
 
@@ -396,22 +441,15 @@ public class XSpecTestMojo extends AbstractMojo {
                 files == 1 ? "" : "s", threadCount, threadCount == 1 ? "" : "s", saxon));
     }
 
-    private CoberturaWriter.Summary writeCoverage(SaxonEnvironment env, List<TestResult> results)
-            throws MojoExecutionException {
+    /**
+     * Adds the stylesheets in the coverage scope that no test reached to {@code aggregator}'s traces and writes the
+     * Cobertura report.
+     */
+    private CoberturaWriter.Summary writeCoverage(CoverageAggregator aggregator, List<Path> stylesheets,
+            ExecutorService pool) throws MojoExecutionException {
         Path basedir = project.getBasedir().toPath().toAbsolutePath().normalize();
-        List<Path> sourceDirs = (coverageSourceDirectories == null || coverageSourceDirectories.isEmpty())
-                ? List.of(basedir.resolve("src/main"))
-                : coverageSourceDirectories.stream().map(f -> basedir.resolve(f.toPath()).normalize()).toList();
-        Predicate<Path> inScope = coverageScope(sourceDirs, env.xspec().home(), workDirectory.toPath());
-
-        CoverageAggregator aggregator = new CoverageAggregator(env, inScope, msg -> getLog().warn(msg));
-        for (TestResult r : results) {
-            if (r.coverageTrace() != null) {
-                aggregator.addTrace(r.coverageTrace());
-            }
-        }
         try {
-            aggregator.addUncovered(CoverageAggregator.listStylesheets(sourceDirs, inScope));
+            aggregator.addUncovered(stylesheets, pool);
             Path out = reportsDirectory.toPath().resolve("coverage").resolve("cobertura.xml");
             CoberturaWriter.Summary summary = CoberturaWriter.write(aggregator.lines(), basedir, out,
                     plugin.getVersion(), System.currentTimeMillis());
