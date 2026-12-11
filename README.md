@@ -34,7 +34,7 @@ each release is tested with are listed under [Tested versions](#tested-versions)
 <plugin>
   <groupId>io.github.hutchkintoot</groupId>
   <artifactId>xspec-runner-maven-plugin</artifactId>
-  <version>0.6.0</version>
+  <version>0.7.0</version>
   <executions>
     <execution>
       <goals>
