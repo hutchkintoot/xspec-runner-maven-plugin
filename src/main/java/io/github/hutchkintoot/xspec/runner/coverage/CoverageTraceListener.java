@@ -6,7 +6,9 @@
  *
  * Changes: the output file, the XSpec file, XSpec's src folder and the folder to ignore are passed to the
  * constructor instead of being read from JVM-wide system properties, so that one listener per transformation
- * can run on several threads at once; modules below any ignored folder are never recorded; nothing is printed.
+ * can run on several threads at once; modules below any ignored folder are never recorded; nothing is printed;
+ * each distinct hit is written once instead of on every trace event, as XSpec's reporters only ask whether a node
+ * was hit; each system id is normalized and classified once.
  */
 package io.github.hutchkintoot.xspec.runner.coverage;
 
@@ -133,6 +135,13 @@ public final class CoverageTraceListener implements TraceListener {
         if (openCount > 1) {
             return;
         }
+        // A new trace file: forget what the previous one recorded, or its modules and hits would be left out.
+        utils.clear();
+        modules.clear();
+        traceables.clear();
+        systemIds.clear();
+        hits.clear();
+        compiledStylesheet = null;
         try {
             Serializer serializer = processor.newSerializer(output.toFile());
             serializer.setOutputProperty(Serializer.Property.INDENT, "yes");
