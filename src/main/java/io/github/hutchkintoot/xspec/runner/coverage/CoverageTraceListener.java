@@ -14,9 +14,11 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import javax.xml.stream.XMLStreamException;
 
@@ -52,7 +54,7 @@ import net.sf.saxon.tree.AttributeLocation;
  *   <util utilId="0" uri="..."/>
  *   <module moduleId="0" uri="..."/>
  *   <traceable traceableId="0" class="..." uqname="..."/>
- *   <hit lineNumber="12" columnNumber="5" moduleId="0" traceableId="0"/>
+ *   <hit lineNumber="12" columnNumber="5" moduleId="0" traceableId="0"/>   (each distinct hit once)
  * </trace>
  * }</pre>
  *
@@ -60,15 +62,29 @@ import net.sf.saxon.tree.AttributeLocation;
  */
 public final class CoverageTraceListener implements TraceListener {
 
+    /** What {@link #classify} says about a system id that is not a module under test. */
+    private static final int NOT_A_MODULE = -1;
+
     private final Processor processor;
     private final Path output;
     private final String xspecUri;
+    /** XSpec's src folder and the ignored folders, already in {@link #comparable} form. */
     private final String srcDir;
     private final List<String> ignoreDirs;
 
     private final Map<String, Integer> utils = new HashMap<>();
     private final Map<String, Integer> modules = new HashMap<>();
     private final Map<String, Integer> traceables = new HashMap<>();
+    /**
+     * System id as Saxon reports it → its module id, or {@link #NOT_A_MODULE}. Trace events come by the
+     * million but from a few modules, so each system id is parsed and classified only once.
+     */
+    private final Map<String, Integer> systemIds = new HashMap<>();
+    /**
+     * Hits already written. The reporters only ask whether a node was hit, never how often, so each distinct
+     * hit is written once; repeating it made traces of hundreds of thousands of identical elements.
+     */
+    private final Set<Hit> hits = new HashSet<>();
     private int openCount;
     private String compiledStylesheet;
     private StreamWriterToReceiver writer;
@@ -86,8 +102,11 @@ public final class CoverageTraceListener implements TraceListener {
         this.processor = Objects.requireNonNull(processor);
         this.output = Objects.requireNonNull(output);
         this.xspecUri = xspecFile.toUri().toString();
-        this.srcDir = dirUri(xspecSrc);
-        this.ignoreDirs = ignoreDirs.stream().map(CoverageTraceListener::dirUri).toList();
+        this.srcDir = comparable(dirUri(xspecSrc));
+        this.ignoreDirs = ignoreDirs.stream().map(d -> comparable(dirUri(d))).toList();
+    }
+
+    private record Hit(int moduleId, int traceableId, int lineNumber, int columnNumber) {
     }
 
     private static String dirUri(Path dir) {
@@ -149,51 +168,19 @@ public final class CoverageTraceListener implements TraceListener {
             return;
         }
         Location location = getLocation(traceable);
-        int lineNumber = location.getLineNumber();
-        int columnNumber = location.getColumnNumber();
-        String systemId = location.getSystemId();
-        if (systemId == null) {
+        String rawSystemId = location.getSystemId();
+        if (rawSystemId == null) {
             return;
         }
         try {
-            systemId = new URI(systemId).normalize().toString();
-        } catch (URISyntaxException e) {
-            return;
-        }
-        String cmp = comparable(systemId);
-
-        try {
-            if (cmp.startsWith(comparable(srcDir))) {
-                if (!utils.containsKey(systemId)) {
-                    int utilId = utils.size();
-                    utils.put(systemId, utilId);
-                    writer.writeStartElement("util");
-                    writer.writeAttribute("utilId", String.valueOf(utilId));
-                    writer.writeAttribute("uri", systemId);
-                    writer.writeEndElement();
-                }
+            Integer cached = systemIds.get(rawSystemId);
+            if (cached == null) {
+                cached = classify(rawSystemId);
+                systemIds.put(rawSystemId, cached);
+            }
+            int moduleId = cached;
+            if (moduleId == NOT_A_MODULE) {
                 return;
-            }
-            for (String ignore : ignoreDirs) {
-                if (cmp.startsWith(comparable(ignore))) {
-                    if (compiledStylesheet == null) {
-                        compiledStylesheet = systemId;
-                        writer.writeStartElement("compiled");
-                        writer.writeAttribute("uri", systemId);
-                        writer.writeEndElement();
-                    }
-                    return;
-                }
-            }
-
-            Integer moduleId = modules.get(systemId);
-            if (moduleId == null) {
-                moduleId = modules.size();
-                modules.put(systemId, moduleId);
-                writer.writeStartElement("module");
-                writer.writeAttribute("moduleId", String.valueOf(moduleId));
-                writer.writeAttribute("uri", systemId);
-                writer.writeEndElement();
             }
 
             String className = traceable.getClass().getName();
@@ -211,6 +198,11 @@ public final class CoverageTraceListener implements TraceListener {
                 writer.writeEndElement();
             }
 
+            int lineNumber = location.getLineNumber();
+            int columnNumber = location.getColumnNumber();
+            if (!hits.add(new Hit(moduleId, traceableId, lineNumber, columnNumber))) {
+                return;
+            }
             writer.writeStartElement("hit");
             writer.writeAttribute("lineNumber", String.valueOf(lineNumber));
             writer.writeAttribute("columnNumber", String.valueOf(columnNumber));
@@ -220,6 +212,56 @@ public final class CoverageTraceListener implements TraceListener {
         } catch (XMLStreamException e) {
             throw new IllegalStateException("Cannot write coverage trace " + output, e);
         }
+    }
+
+    /**
+     * Sorts a system id the first time it is met: XSpec's own modules are recorded as {@code util}, the first
+     * module below an ignored folder as {@code compiled}, and other modules as {@code module}.
+     *
+     * @return the module id for a module under test, else {@link #NOT_A_MODULE}
+     */
+    private int classify(String rawSystemId) throws XMLStreamException {
+        String systemId;
+        try {
+            systemId = new URI(rawSystemId).normalize().toString();
+        } catch (URISyntaxException e) {
+            return NOT_A_MODULE;
+        }
+        String cmp = comparable(systemId);
+
+        if (cmp.startsWith(srcDir)) {
+            if (!utils.containsKey(systemId)) {
+                int utilId = utils.size();
+                utils.put(systemId, utilId);
+                writer.writeStartElement("util");
+                writer.writeAttribute("utilId", String.valueOf(utilId));
+                writer.writeAttribute("uri", systemId);
+                writer.writeEndElement();
+            }
+            return NOT_A_MODULE;
+        }
+        for (String ignore : ignoreDirs) {
+            if (cmp.startsWith(ignore)) {
+                if (compiledStylesheet == null) {
+                    compiledStylesheet = systemId;
+                    writer.writeStartElement("compiled");
+                    writer.writeAttribute("uri", systemId);
+                    writer.writeEndElement();
+                }
+                return NOT_A_MODULE;
+            }
+        }
+
+        Integer moduleId = modules.get(systemId);
+        if (moduleId == null) {
+            moduleId = modules.size();
+            modules.put(systemId, moduleId);
+            writer.writeStartElement("module");
+            writer.writeAttribute("moduleId", String.valueOf(moduleId));
+            writer.writeAttribute("uri", systemId);
+            writer.writeEndElement();
+        }
+        return moduleId;
     }
 
     private static String constructName(Traceable traceable) {
